@@ -33,7 +33,6 @@ from crispy_forms.layout import HTML, Layout
 from django import forms
 from django.utils.html import format_html_join
 from django.utils.safestring import mark_safe
-from django.utils.translation import gettext, gettext_lazy as _
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -71,6 +70,7 @@ from course.validation import (
     get_validation_context,
     validate_nonempty,
 )
+from relate.translation import gettext, gettext_lazy as _
 from relate.utils import StyledFormBase, StyledVerticalForm, string_concat
 
 
@@ -420,10 +420,6 @@ class InlineMultiQuestion(
     .. attribute:: is_optional_page
 
         |is-optional-page-attr|
-
-    .. attribute:: access_rules
-
-        |access-rules-page-attr|
 
     .. attribute:: title
 

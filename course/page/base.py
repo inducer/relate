@@ -44,7 +44,7 @@ from django import forms
 from django.conf import settings
 from django.forms import ValidationError as FormValidationError
 from django.utils.safestring import mark_safe
-from django.utils.translation import gettext, gettext_lazy as _, gettext_noop
+from django.utils.translation import gettext_noop
 from pydantic import (
     AllowInfNan,
     BaseModel,
@@ -66,6 +66,7 @@ from course.validation import (
     content_dataclass,
     get_validation_context,
 )
+from relate.translation import gettext, gettext_lazy as _
 from relate.utils import (
     StyledFormBase,
     StyledVerticalForm,
@@ -124,10 +125,6 @@ Stub Docs of Internals
 
     See ``course.repo.Repo``.
 
-.. class:: Course
-
-    See ``course.models.Course``.
-
 .. class:: FlowSession
 
     See ``course.models.FlowSession``.
@@ -183,31 +180,18 @@ class PageContext:
     request: django.http.HttpRequest | None = None
 
 
-@final
+@dataclass(frozen=True)
 class PageBehavior:
     """
     .. attribute:: show_correctness
+    .. attribute:: show_feedback
     .. attribute:: show_answer
     .. attribute:: may_change_answer
     """
-
-    def __init__(
-            self,
-            show_correctness: bool,
-            show_answer: bool,
-            may_change_answer: bool,
-            ) -> None:
-
-        self.show_correctness = show_correctness
-        self.show_answer = show_answer
-        self.may_change_answer = may_change_answer
-
-    def __bool__(self):
-        # This is for compatibility: page_behavior used to be a bool argument
-        # 'answer_is_final'.
-        return not self.may_change_answer
-
-    __nonzero__ = __bool__
+    show_correctness: bool
+    show_feedback: bool
+    show_answer: bool
+    may_change_answer: bool
 
 
 def markup_to_html(
@@ -505,7 +489,7 @@ class PageBase(BaseModel, ABC):  # pyright: ignore[reportUnsafeMultipleInheritan
             vctx.add_warning(gettext(
                     "per-page 'access_rules' are deprecated "
                     "and will stop having an effect in 2027. "
-                    "Use Starlark code for rules instead."))
+                    "Use Monty code for rules instead."))
 
         return self
 

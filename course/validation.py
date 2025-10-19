@@ -43,8 +43,8 @@ from typing import (
 )
 
 from annotated_types import Ge, Le
+from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
-from django.utils.translation import gettext as _
 from pydantic import (
     AfterValidator,
     AllowInfNan,
@@ -68,6 +68,7 @@ from course.repo import (
     RevisionID_ish,
     get_repo_tree,
 )
+from relate.translation import gettext as _
 from relate.utils import string_concat
 
 
@@ -88,7 +89,6 @@ __doc__ = """
 Stub Docs
 =========
 
-.. class:: Course
 .. class:: Repo
 """
 
@@ -333,6 +333,8 @@ def _pydantic_validate_facility(
             info: ValidationInfo,
         ) -> str:
     vctx = get_validation_context(info).with_vinfo(info)
+    if not settings.configured:
+        return facility
 
     from course.utils import get_facilities_config
     facilities = get_facilities_config()

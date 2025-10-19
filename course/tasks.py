@@ -514,7 +514,7 @@ def _persist_ai_grade_for_visit(
             page_context.repo, page_context.course, flow_session.flow_id,
             flow_session.participation)
     grading_mode = get_session_grading_mode(
-            flow_session, flow_context.flow_desc, now())
+            flow_session, flow_context.flow_desc.rules, now())
     grade_flow_session(flow_context, flow_session, grading_mode)
     return grade
 

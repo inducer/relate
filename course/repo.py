@@ -34,8 +34,9 @@ from typing import TYPE_CHECKING, ClassVar, Protocol, TypeAlias, cast
 import dulwich.objects
 import dulwich.repo
 from django.core.exceptions import ImproperlyConfigured, ObjectDoesNotExist
-from django.utils.translation import gettext as _
 from typing_extensions import Self, override
+
+from relate.translation import gettext as _
 
 
 if TYPE_CHECKING:

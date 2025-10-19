@@ -53,14 +53,13 @@ if TYPE_CHECKING:
 
 NO_CORRECTNESS_INFO_MSG = "No information on correctness of answer."
 
-NOT_ALLOW_MULTIPLE_SUBMISSION_WARNING = (
-    "code question does not explicitly "
-    "allow multiple submission. Either add "
-    "access_rules/add_permissions/change_answer "
-    "or add 'single_submission: True' to confirm that you intend "
-    "for only a single submission to be allowed. "
-    "While you're at it, consider adding "
-    "access_rules/add_permissions/see_correctness."
+ACCESS_RULES_DEPRECATION_WARNING = (
+    "per-page 'access_rules' are deprecated and will stop having an effect in 2027. "
+    "Use Monty code for rules instead."
+)
+
+SINGLE_SUBMISSION_DEPRECATION_WARNING = (
+    "'single_submission' is deprecated and will stop being accepted in 2H2026."
 )
 
 MAX_AUTO_FEEDBACK_POINTS_VALICATION_ERROR_MSG_PATTERN = (
@@ -236,7 +235,7 @@ class CodeQuestionTest(SingleCoursePageSandboxTestBaseMixin,
         self.assertResponseContextContains(
             resp, PAGE_ERRORS, "data_files.1\n  Input should be a valid string")
 
-    def test_not_multiple_submit_warning(self):
+    def test_no_submission_warning_with_default_settings(self):
         markdown = (
                 markdowns.CODE_MARKDOWN_PATTERN_WITH_DATAFILES
                 % {"extra_data_file": ""}
@@ -244,39 +243,32 @@ class CodeQuestionTest(SingleCoursePageSandboxTestBaseMixin,
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
         self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(
-            resp,
-            NOT_ALLOW_MULTIPLE_SUBMISSION_WARNING
-        )
+        self.assertSandboxWarningTextContain(resp, None)
 
-    def test_not_multiple_submit_warning2(self):
+    def test_access_rules_reject_adding_see_answer_after_submission(self):
         markdown = markdowns.CODE_MARKDOWN_NOT_EXPLICITLY_NOT_ALLOW_MULTI_SUBMIT1
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
-        self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(
-            resp,
-            NOT_ALLOW_MULTIPLE_SUBMISSION_WARNING
-        )
+        self.assertSandboxNotHasValidPage(resp)
+        self.assertResponseContextContains(
+            resp, PAGE_ERRORS, "'add_permissions' may only contain")
 
-    def test_not_multiple_submit_warning3(self):
+    def test_access_rules_reject_removing_permissions(self):
         markdown = markdowns.CODE_MARKDOWN_NOT_EXPLICITLY_NOT_ALLOW_MULTI_SUBMIT2
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
-        self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(
-            resp,
-            NOT_ALLOW_MULTIPLE_SUBMISSION_WARNING
-        )
+        self.assertSandboxNotHasValidPage(resp)
+        self.assertResponseContextContains(
+            resp, PAGE_ERRORS, "remove_permissions\n  List should have at most 0 items")
 
-    def test_allow_multiple_submit(self):
+    def test_access_rules_change_answer_deprecation_warning(self):
         markdown = markdowns.CODE_MARKDOWN
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
         self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(resp, None)
+        self.assertSandboxWarningTextContain(resp, ACCESS_RULES_DEPRECATION_WARNING)
 
-    def test_explicitly_not_allow_multiple_submit(self):
+    def test_single_submission_deprecation_warning(self):
         markdown = (
                 markdowns.CODE_MARKDOWN_PATTERN_EXPLICITLY_NOT_ALLOW_MULTI_SUBMIT
                 % {"extra_data_file": ""}
@@ -284,14 +276,16 @@ class CodeQuestionTest(SingleCoursePageSandboxTestBaseMixin,
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
         self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(resp, None)
+        self.assertSandboxWarningTextContain(
+            resp, SINGLE_SUBMISSION_DEPRECATION_WARNING)
 
     def test_question_without_test_code(self):
         markdown = markdowns.CODE_MARKDOWN_PATTERN_WITHOUT_TEST_CODE
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
         self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(resp, None)
+        self.assertSandboxWarningTextContain(
+            resp, SINGLE_SUBMISSION_DEPRECATION_WARNING)
 
         resp = self.get_page_sandbox_submit_answer_response(
             markdown,
@@ -306,7 +300,8 @@ class CodeQuestionTest(SingleCoursePageSandboxTestBaseMixin,
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
         self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(resp, None)
+        self.assertSandboxWarningTextContain(
+            resp, SINGLE_SUBMISSION_DEPRECATION_WARNING)
 
         resp = self.get_page_sandbox_submit_answer_response(
             markdown,
@@ -333,7 +328,7 @@ class CodeQuestionTest(SingleCoursePageSandboxTestBaseMixin,
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
         self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(resp, None)
+        self.assertSandboxWarningTextContain(resp, ACCESS_RULES_DEPRECATION_WARNING)
 
     def test_question_with_human_feedback_value_0_feedback_0_percentage(self):
         markdown = (markdowns.CODE_WITH_HUMAN_FEEDBACK_MARKDOWN_PATTERN
@@ -343,7 +338,7 @@ class CodeQuestionTest(SingleCoursePageSandboxTestBaseMixin,
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
         self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(resp, None)
+        self.assertSandboxWarningTextContain(resp, ACCESS_RULES_DEPRECATION_WARNING)
 
     def test_request_run_with_retries_raise_uncaught_error_in_sandbox(self):
         with mock.patch(
