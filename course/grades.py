@@ -821,7 +821,8 @@ def view_reopen_session(pctx: CoursePageContext, flow_session_id: str,
 
     request = pctx.request
 
-    session = get_object_or_404(FlowSession, id=int(flow_session_id))
+    session = get_object_or_404(FlowSession,
+            id=int(flow_session_id), course=pctx.course)
 
     from course.content import get_flow_desc
     try:
@@ -1009,7 +1010,11 @@ def view_single_grade(pctx: CoursePageContext, participation_id: str,
         if not action_match:
             raise SuspiciousOperation(_("unknown action"))
 
-        session = FlowSession.objects.get(id=int(action_match.group(2)))
+        session = get_object_or_404(FlowSession,
+                id=int(action_match.group(2)),
+                course=pctx.course,
+                participation=participation,
+                flow_id=opportunity.flow_id)
         op = action_match.group(1)
 
         adjust_flow_session_page_data(

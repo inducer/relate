@@ -880,7 +880,8 @@ def grant_exception_stage_2(
 
     # {{{ get flow data
 
-    participation = get_object_or_404(Participation, id=participation_id)
+    participation = get_object_or_404(Participation,
+            id=participation_id, course=pctx.course)
 
     form_text = (
             string_concat(
@@ -1142,7 +1143,8 @@ def grant_exception_stage_3(
         raise PermissionDenied(_("may not grant exceptions"))
     assert pctx.request.user.is_authenticated
 
-    participation = get_object_or_404(Participation, id=participation_id)
+    participation = get_object_or_404(Participation,
+            id=participation_id, course=pctx.course)
 
     from course.content import get_flow_desc
     try:
@@ -1151,7 +1153,11 @@ def grant_exception_stage_3(
     except ObjectDoesNotExist:
         raise http.Http404()
 
-    session = FlowSession.objects.get(id=int(session_id))
+    session = get_object_or_404(FlowSession,
+            id=int(session_id),
+            course=pctx.course,
+            participation=participation,
+            flow_id=flow_id)
 
     now_datetime = get_now_or_fake_time(pctx.request)
     from course.utils import get_session_access_mode, get_session_grading_mode
