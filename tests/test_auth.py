@@ -2149,7 +2149,7 @@ class AuthCourseWithTokenTest(APITestMixin, TestCase):
 
     def setUp(self):
         super().setUp()
-        self.client.force_login(self.instructor_participation.user)
+        self.client.logout()
 
     def get_test_token_url(self, course_identifier=None):
         course_identifier = (
@@ -2309,6 +2309,79 @@ class AuthCourseWithTokenTest(APITestMixin, TestCase):
                     token.id, self.default_token_hash_str))
 
     # }}}
+
+    def test_token_auth_does_not_create_session(self):
+        from django.contrib.auth import SESSION_KEY
+
+        token = self.create_token()
+        for method, url in [
+                ("Token", self.get_test_token_url()),
+                ("Basic", self.get_test_basic_url())]:
+            with self.subTest(method=method):
+                if method == "Token":
+                    auth = f"Token {token.id}_{self.default_token_hash_str}"
+                else:
+                    auth = f"Basic {self.create_basic_auth(token=token)}"
+                resp = self.client.get(url, HTTP_AUTHORIZATION=auth)
+                self.assertEqual(resp.status_code, 200)
+                self.assertNotIn(SESSION_KEY, self.client.session)
+                token.refresh_from_db()
+                self.assertIsNotNone(token.last_use_time)
+
+                resp = self.client.get(url)
+                self.assertEqual(resp.status_code, 403 if method == "Token" else 401)
+                resp = self.client.get(self.get_manage_authentication_token_url())
+                self.assertEqual(resp.status_code, 403)
+                self.assertFalse(resp.wsgi_request.user.is_authenticated)
+
+    def test_token_auth_preserves_existing_browser_session(self):
+        from django.contrib.auth import BACKEND_SESSION_KEY, SESSION_KEY
+
+        browser_user = self.student_participation.user
+        self.client.force_login(browser_user)
+        backend = self.client.session[BACKEND_SESSION_KEY]
+        token = self.create_token()
+        resp = self.client.get(
+            self.get_test_token_url(),
+            HTTP_AUTHORIZATION=f"Token {token.id}_{self.default_token_hash_str}")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self.client.session[SESSION_KEY], str(browser_user.pk))
+        self.assertEqual(self.client.session[BACKEND_SESSION_KEY], backend)
+
+    def test_restricted_token_denial_does_not_create_session(self):
+        from django.contrib.auth import SESSION_KEY
+
+        student_role = self.student_participation.roles.get(identifier="student")
+        token = self.create_token()
+        token.restrict_to_participation_role = student_role
+        token.save(update_fields=["restrict_to_participation_role"])
+        resp = self.client.get(
+            self.get_get_flow_session_api_url(),
+            HTTP_AUTHORIZATION=f"Token {token.id}_{self.default_token_hash_str}")
+        self.assertEqual(resp.status_code, 403)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+
+        resp = self.client.get(self.get_manage_authentication_token_url())
+        self.assertEqual(resp.status_code, 403)
+        self.assertFalse(resp.wsgi_request.user.is_authenticated)
+
+    def test_token_revalidated_after_success(self):
+        for field in ["revocation_time", "valid_until"]:
+            with self.subTest(field=field):
+                token = self.create_token()
+                auth = f"Token {token.id}_{self.default_token_hash_str}"
+                resp = self.client.get(
+                    self.get_test_token_url(), HTTP_AUTHORIZATION=auth)
+                self.assertEqual(resp.status_code, 200)
+
+                setattr(token, field, now() - timedelta(minutes=1))
+                token.save(update_fields=[field])
+                resp = self.client.get(
+                    self.get_test_token_url(), HTTP_AUTHORIZATION=auth)
+                self.assertEqual(resp.status_code, 403)
+                resp = self.client.get(self.get_manage_authentication_token_url())
+                self.assertEqual(resp.status_code, 403)
+                self.assertFalse(resp.wsgi_request.user.is_authenticated)
 
     def test_raise_api_error(self):
         token = self.create_token()
@@ -2507,15 +2580,19 @@ class APIBearerTokenBackendTest(APITestMixin, TestCase):
                 None, self.course.identifier, 1, "foobar"))
 
     def test_get_user(self):
-        self.client.logout()
-
         backend = APIBearerTokenBackend()
-        self.assertEqual(
-            backend.get_user(
-                self.instructor_participation.user.id),
-            self.instructor_participation.user)
         self.assertIsNone(
-            backend.get_user(10000))
+            backend.get_user(self.instructor_participation.user.id))
+        self.assertIsNone(backend.get_user(10000))
+
+    def test_legacy_token_session_is_not_restored(self):
+        self.client.force_login(
+            self.instructor_participation.user,
+            backend="course.auth.APIBearerTokenBackend")
+
+        resp = self.client.get(self.get_manage_authentication_token_url())
+        self.assertEqual(resp.status_code, 403)
+        self.assertFalse(resp.wsgi_request.user.is_authenticated)
 
 
 class APIContextTest(APITestMixin, TestCase):
