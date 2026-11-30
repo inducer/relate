@@ -128,7 +128,7 @@ class MostRecentDenyEventAdmin(admin.ModelAdmin[MostRecentDenyEvent]):
         if request.user.is_superuser:
             return qs
         return qs.filter(
-            event__facility__course__participations__user=request.user,
-            event__facility__course__participations__roles__permissions__permission=PPerm.use_admin_interface)
+            facility__course__participations__user=request.user,
+            facility__course__participations__roles__permissions__permission=PPerm.use_admin_interface)
 
     list_display = ["deny_uuid", "end"]

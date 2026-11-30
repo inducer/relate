@@ -120,11 +120,17 @@ class DenyEvent(Event):
 class MostRecentDenyEvent(models.Model):
     id = models.BigAutoField(primary_key=True)
 
-    deny_uuid = models.UUIDField(unique=True)
+    deny_uuid = models.UUIDField()
     end = models.DateTimeField(verbose_name=_("End time"))
     event = models.ForeignKey(DenyEvent, on_delete=models.CASCADE)
+    facility = models.ForeignKey(Facility, on_delete=models.CASCADE)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["deny_uuid", "facility"],
+                name="prairietest_mostrecentdenyevent_deny_uuid_facility"),
+        ]
         indexes = [
             models.Index(fields=["end"]),
             ]
@@ -141,10 +147,11 @@ def save_deny_event(devt: DenyEvent) -> None:
         try:
             mrde = (MostRecentDenyEvent
                 .objects.select_for_update().prefetch_related("event")
-                .get(deny_uuid=devt.deny_uuid))
+                .get(deny_uuid=devt.deny_uuid, facility=devt.facility))
         except MostRecentDenyEvent.DoesNotExist:
             mrde = MostRecentDenyEvent(
                 deny_uuid=devt.deny_uuid,
+                facility=devt.facility,
                 end=devt.end,
                 event=devt)
             mrde.save()
