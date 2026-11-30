@@ -172,7 +172,7 @@ def denials_at(
         ) -> Sequence[DenyEvent]:
     qs = MostRecentDenyEvent.objects.all()
     if course is not None:
-        qs = qs.filter(event__facility__course=course)
+        qs = qs.filter(facility__course=course)
 
     return [
         mrde.event

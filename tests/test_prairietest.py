@@ -29,17 +29,26 @@ is unknown.
 """
 
 
-from datetime import timedelta
-from ipaddress import ip_address
+from datetime import datetime, timedelta
+from ipaddress import ip_address, ip_network
 from uuid import uuid1
 
 import pytest
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
 from django.utils.timezone import now as tz_now
 
 from course.models import Course
-from prairietest.models import AllowEvent, DenyEvent, Facility, save_deny_event
+from prairietest.models import (
+    AllowEvent,
+    DenyEvent,
+    Facility,
+    MostRecentDenyEvent,
+    save_deny_event,
+)
 from prairietest.utils import (
     check_signature,
+    denials_at,
     denied_ip_networks_at,
     has_access_to_exam,
 )
@@ -234,3 +243,196 @@ def test_deny_event_processing(fix_facility):
     save_deny_event(devt)
 
     assert not denied_at(now + timedelta(minutes=42))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("same_course", [False, True])
+def test_deny_event_facility_scoped(fix_course: Course, same_course: bool):
+    # A deny_uuid used by two different facilities must not let one facility's
+    # event repoint the other's current denial.
+    now = tz_now()
+
+    course_b = Course(
+        identifier="cs456-f24",
+        name="Sample Course B",
+        number="CS456",
+        time_period="Fall 2024",
+        git_source="https://github.com/inducer/relate-sample.git",
+        from_email="andreask@illinois.edu",
+        notify_email="andreask@illinois.edu",
+        active_git_commit_sha="abcabc",
+    )
+    course_b.save()
+
+    if same_course:
+        course_b = fix_course
+
+    fac_a = Facility(course=fix_course, identifier="fac_a", secret="s1")
+    fac_a.save()
+    fac_b = Facility(course=course_b, identifier="fac_b", secret="s2")
+    fac_b.save()
+
+    deny_uuid = str(uuid1())
+
+    devt_a = DenyEvent(
+        facility=fac_a,
+        event_id=uuid1(),
+        created=now,
+        received_time=now,
+        deny_uuid=deny_uuid,
+        start=now - timedelta(hours=1),
+        end=now + timedelta(hours=1),
+        cidr_blocks=["192.168.123.32/27"],
+    )
+    save_deny_event(devt_a)
+
+    devt_b = DenyEvent(
+        facility=fac_b,
+        event_id=uuid1(),
+        created=now + timedelta(minutes=1),
+        received_time=now,
+        deny_uuid=deny_uuid,
+        start=now - timedelta(hours=1),
+        end=now + timedelta(hours=1),
+        cidr_blocks=["192.168.123.64/27"],
+    )
+    save_deny_event(devt_b)
+
+    mrde_a = MostRecentDenyEvent.objects.get(
+        deny_uuid=deny_uuid, facility=fac_a)
+    mrde_b = MostRecentDenyEvent.objects.get(
+        deny_uuid=deny_uuid, facility=fac_b)
+
+    # Each facility keeps its own current denial; B's later event must not
+    # have repointed A's.
+    assert mrde_a.event_id == devt_a.pk
+    assert mrde_b.event_id == devt_b.pk
+    assert MostRecentDenyEvent.objects.filter(deny_uuid=deny_uuid).count() == 2
+
+    def check_denials(at: datetime, expected_events: list[DenyEvent]) -> None:
+        for course in [None, fix_course, course_b]:
+            events = [
+                event for event in expected_events
+                if course is None or event.facility.course_id == course.pk
+            ]
+            assert {event.pk for event in denials_at(at, course)} == {
+                event.pk for event in events
+            }
+            assert denied_ip_networks_at(at, course, cache=False) == {
+                (event.facility.course_id, event.facility.identifier): {
+                    ip_network(cidr) for cidr in event.cidr_blocks
+                }
+                for event in events
+            }
+
+    check_denials(now, [devt_a, devt_b])
+    check_denials(now - timedelta(hours=2), [])
+    check_denials(now + timedelta(hours=2), [])
+
+    # B can cancel its own denial without cancelling A's. Also ensure that A's
+    # next update is accepted even though B has a later creation timestamp.
+    devt_b.pk = None
+    devt_b.created = now + timedelta(minutes=3)
+    devt_b.end = now - timedelta(minutes=5)
+    save_deny_event(devt_b)
+    check_denials(now, [devt_a])
+
+    devt_a.pk = None
+    devt_a.created = now + timedelta(minutes=2)
+    devt_a.end = now + timedelta(minutes=30)
+    devt_a.cidr_blocks = ["192.168.123.96/27"]
+    save_deny_event(devt_a)
+    current_a_id = devt_a.pk
+    check_denials(now, [devt_a])
+    check_denials(now + timedelta(minutes=40), [])
+
+    # Neither stale nor equal-timestamp updates may replace a current event,
+    # including when trying to reinstate B's cancelled denial.
+    for event in [devt_a, devt_b]:
+        for age in [timedelta(0), timedelta(minutes=1)]:
+            stale = DenyEvent(
+                facility=event.facility,
+                event_id=uuid1(),
+                created=event.created - age,
+                deny_uuid=deny_uuid,
+                start=now - timedelta(hours=1),
+                end=now + timedelta(hours=2),
+                cidr_blocks=["0.0.0.0/0"],
+            )
+            save_deny_event(stale)
+            check_denials(now, [devt_a])
+            check_denials(now + timedelta(minutes=40), [])
+
+    mrde_a.refresh_from_db()
+    mrde_b.refresh_from_db()
+    assert (mrde_a.facility_id, mrde_a.event_id, mrde_a.end) == (
+        fac_a.pk, current_a_id, devt_a.end)
+    assert (mrde_b.facility_id, mrde_b.event_id, mrde_b.end) == (
+        fac_b.pk, devt_b.pk, devt_b.end)
+    assert MostRecentDenyEvent.objects.filter(deny_uuid=deny_uuid).count() == 2
+
+    with transaction.atomic(), pytest.raises(IntegrityError):
+        MostRecentDenyEvent.objects.create(
+            deny_uuid=deny_uuid, facility=fac_a,
+            event=devt_a, end=devt_a.end)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_deny_event_facility_migration(fix_facility: Facility):
+    migrate_from = (
+        "prairietest", "0003_rename_test_facility_allowevent_facility_and_more")
+    migrate_to = ("prairietest", "0004_mostrecentdenyevent_facility")
+    executor = MigrationExecutor(connection)
+    latest = executor.loader.graph.leaf_nodes()
+
+    try:
+        executor.migrate([migrate_from])
+        old_apps = executor.loader.project_state([migrate_from]).apps
+        deny_event_model = old_apps.get_model("prairietest", "DenyEvent")
+        most_recent_model = old_apps.get_model("prairietest", "MostRecentDenyEvent")
+        facility_model = old_apps.get_model("prairietest", "Facility")
+        second_facility = facility_model.objects.create(
+            course_id=fix_facility.course_id, identifier="second", secret="second")
+        now = tz_now()
+        rows = []
+        for facility_id in [fix_facility.pk, second_facility.pk]:
+            event = deny_event_model.objects.create(
+                facility_id=facility_id,
+                event_id=uuid1(), created=now,
+                deny_uuid=uuid1(),
+                start=now - timedelta(hours=1),
+                end=now + timedelta(hours=1),
+                cidr_blocks=["192.168.123.32/27"],
+            )
+            row = most_recent_model.objects.create(
+                deny_uuid=event.deny_uuid, end=event.end, event=event)
+            rows.append((row, facility_id))
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([migrate_to])
+        for row, facility_id in rows:
+            current = MostRecentDenyEvent.objects.get(pk=row.pk)
+            assert current.facility_id == facility_id
+            assert current.event_id == row.event_id
+            assert current.deny_uuid == row.deny_uuid
+            assert current.end == row.end
+
+        # The migrated database must permit the same UUID in another facility,
+        # but still reject duplicates within the original facility.
+        other_facility = Facility.objects.create(
+            course=fix_facility.course, identifier="other", secret="other")
+        original_row, _ = rows[0]
+        other_event = DenyEvent.objects.create(
+            facility=other_facility, event_id=uuid1(), created=now,
+            deny_uuid=original_row.deny_uuid, start=now, end=now,
+            cidr_blocks=[],
+        )
+        MostRecentDenyEvent.objects.create(
+            facility=other_facility, deny_uuid=other_event.deny_uuid,
+            event=other_event, end=other_event.end)
+        with transaction.atomic(), pytest.raises(IntegrityError):
+            MostRecentDenyEvent.objects.create(
+                facility=fix_facility, deny_uuid=original_row.deny_uuid,
+                event_id=original_row.event_id, end=original_row.end)
+    finally:
+        MigrationExecutor(connection).migrate(latest)
