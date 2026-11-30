@@ -3419,6 +3419,27 @@ class GetAndCheckFlowSessionTest(SingleCourseTestMixin, TestCase):
         expected_error_msg = "may not view other people's sessions"
         self.assertIn(expected_error_msg, str(cm.exception))
 
+    def test_not_my_session_null_participation_other_user(self):
+        # A session with null participation but a real user owner must not be
+        # accessible to an unenrolled requester.
+        other_user = factories.UserFactory()
+        other_session = factories.FlowSessionFactory(
+            course=self.course, participation=None, user=other_user
+        )
+
+        for requester in [AnonymousUser(), factories.UserFactory(),
+                self.student_participation.user]:
+            with self.subTest(requester=requester):
+                pctx = self.get_pctx(request_user=requester)
+                with self.assertRaises(PermissionDenied):
+                    flow.get_and_check_flow_session(
+                        pctx, flow_session_id=other_session.pk)
+
+        pctx = self.get_pctx(request_user=other_user)
+        self.assertEqual(
+            flow.get_and_check_flow_session(pctx, flow_session_id=other_session.pk),
+            other_session)
+
     def test_view_student_session(self):
         student_session = factories.FlowSessionFactory(
             course=self.course, participation=self.student_participation
