@@ -4979,6 +4979,49 @@ class UpdateExpirationModeTest(SingleCourseQuizPageTestMixin, TestCase):
             self.assertEqual(fs.expiration_mode,
                              constants.FlowSessionExpirationMode.end)
 
+    def test_foreign_course_session(self):
+        # A session belonging to another course must not be modifiable
+        # through this course's URL.
+        another_course = factories.CourseFactory(identifier="another-course")
+        foreign_fs = self.flow_session
+        foreign_fs.course = another_course
+        foreign_fs.participation = None
+        foreign_fs.user = None
+        foreign_fs.save()
+        self.client.logout()
+        resp = self.client.post(
+            self.get_relate_update_expiration_mode_url(
+                course_identifier=self.course.identifier,
+                flow_session_id=foreign_fs.pk),
+            data={"expiration_mode":
+                      constants.FlowSessionExpirationMode.roll_over})
+        self.assertEqual(resp.status_code, 404)
+        foreign_fs.refresh_from_db()
+        self.assertEqual(foreign_fs.expiration_mode,
+                         constants.FlowSessionExpirationMode.end)
+
+    def test_null_participation_session_ownership(self):
+        self.flow_session.participation = None
+        self.flow_session.user = self.student_participation.user
+        self.flow_session.save()
+
+        for requester in [None, factories.UserFactory()]:
+            with self.subTest(requester=requester):
+                self.client.logout()
+                if requester is not None:
+                    self.client.force_login(requester)
+                resp = self.client.post(
+                    self.get_relate_update_expiration_mode_url(),
+                    data={"expiration_mode":
+                              constants.FlowSessionExpirationMode.roll_over})
+                self.assertEqual(resp.status_code, 403)
+                self.flow_session.refresh_from_db()
+                self.assertEqual(self.flow_session.expiration_mode,
+                                 constants.FlowSessionExpirationMode.end)
+
+        self.client.force_login(self.student_participation.user)
+        self.test_success()
+
 
 class RegradeFlowsViewTest(SingleCourseQuizPageTestMixin, TestCase):
     # test flow.regrade_flows_view

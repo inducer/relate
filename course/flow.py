@@ -2552,9 +2552,10 @@ def update_expiration_mode(
 
     login_exam_ticket = get_login_exam_ticket(pctx.request)
 
-    flow_session = get_object_or_404(FlowSession, id=flow_session_id)
+    flow_session = get_object_or_404(FlowSession,
+            id=flow_session_id, course=pctx.course)
 
-    if flow_session.participation != pctx.participation:
+    if not is_my_session(pctx, flow_session):
         raise PermissionDenied(
                 _("may only change your own flow sessions"))
     if not flow_session.in_progress:
