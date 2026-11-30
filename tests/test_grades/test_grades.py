@@ -232,6 +232,16 @@ class ViewParticipantGradesTest(GradesTestMixin, TestCase):
             resp = self.get_view_participant_grades(self.student_participation.pk)
             self.assertEqual(resp.status_code, 200)
 
+    def test_ta_view_foreign_course_participation_grades(self):
+        # A TA with view_gradebook in this course must not be able to view
+        # a participation belonging to another course.
+        another_course = factories.CourseFactory(identifier="another-course")
+        foreign_participation = factories.ParticipationFactory(
+            course=another_course)
+        with self.temporarily_switch_to_user(self.ta_participation.user):
+            resp = self.get_view_participant_grades(foreign_participation.pk)
+            self.assertEqual(resp.status_code, 404)
+
     def test_view(self):
 
         # {{{ gopps. Notice: there is another gopp created in setUp

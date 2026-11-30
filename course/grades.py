@@ -85,12 +85,14 @@ if TYPE_CHECKING:
 # {{{ student grade book
 
 @course_view
-def view_participant_grades(pctx, participation_id=None):
+def view_participant_grades(pctx: CoursePageContext,
+        participation_id: str | None = None):
     if pctx.participation is None:
         raise PermissionDenied(_("must be enrolled to view grades"))
 
     if participation_id is not None:
-        grade_participation = Participation.objects.get(id=int(participation_id))
+        grade_participation = get_object_or_404(Participation,
+                id=int(participation_id), course=pctx.course)
     else:
         grade_participation = pctx.participation
 
