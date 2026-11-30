@@ -1258,11 +1258,10 @@ class APIBearerTokenBackend:
 
         return token.user
 
-    def get_user(self, user_id):
-        try:
-            return get_user_model().objects.get(pk=user_id)
-        except get_user_model().DoesNotExist:
-            return None
+    def get_user(self, _user_id: int) -> None:
+        # API tokens must be supplied and validated on every request. In particular,
+        # do not restore unrestricted sessions created by older versions of RELATE.
+        return None
 
 
 class APIContext:
@@ -1369,7 +1368,7 @@ def auth_course_with_token(
         if token is None:
             raise PermissionDenied("invalid authentication token")
 
-        from django.contrib.auth import authenticate, login
+        from django.contrib.auth import authenticate
         user = authenticate(request, **auth_data_dict)
 
         assert user is not None
@@ -1377,8 +1376,8 @@ def auth_course_with_token(
         if method == "Basic" and match.group("username") != user.username:
             raise PermissionDenied("invalid authentication token")
 
-        login(request, user)
-
+        # Keep token authentication local to APIContext. Logging this user in would
+        # turn a course/role-scoped credential into an unrestricted account session.
         response = func(
                 APIContext(request, token),
                 course_identifier, *args, **kwargs)
