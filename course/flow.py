@@ -1548,6 +1548,21 @@ def view_resume_flow(
 
 # {{{ view: flow page
 
+def is_my_session(pctx: CoursePageContext, flow_session: FlowSession) -> bool:
+    """Check ownership; callers must separately enforce the session's course."""
+    return (
+        (pctx.participation is not None
+         and pctx.participation == flow_session.participation)
+        or (
+            # anonymous by participation
+            flow_session.participation is None
+            and (
+                # We don't know whose (legacy)
+                # Truly anonymous sessions belong to everyone.
+                flow_session.user is None
+                or pctx.request.user == flow_session.user)))
+
+
 def get_and_check_flow_session(
         pctx: CoursePageContext, flow_session_id: int) -> FlowSession:
     try:
@@ -1560,16 +1575,7 @@ def get_and_check_flow_session(
     if flow_session.course.pk != pctx.course.pk:
         raise http.Http404()
 
-    my_session = (
-            pctx.participation == flow_session.participation
-            or (
-                # anonymous by participation
-                flow_session.participation is None
-                and (
-                    # We don't know whose (legacy)
-                    # Truly anonymous sessions belong to everyone.
-                    flow_session.user is None
-                    or pctx.request.user == flow_session.user)))
+    my_session = is_my_session(pctx, flow_session)
 
     if not my_session:
         my_perms = pctx.permissions()
