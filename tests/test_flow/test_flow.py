@@ -4838,6 +4838,47 @@ class UpdatePageBookmarkStateTest(SingleCourseQuizPageTestMixin, TestCase):
                 flow_session=self.flow_session, page_ordinal=1)
             self.assertEqual(fpd.bookmarked, False)
 
+    def test_foreign_course_session(self):
+        # A session belonging to another course must not be bookmarkable
+        # through this course's URL.
+        another_course = factories.CourseFactory(identifier="another-course")
+        foreign_fs = self.flow_session
+        foreign_fs.course = another_course
+        foreign_fs.participation = None
+        foreign_fs.user = None
+        foreign_fs.save()
+        self.client.logout()
+        resp = self.client.post(
+            self.get_update_page_bookmark_state_url(
+                1, course_identifier=self.course.identifier,
+                flow_session_id=foreign_fs.pk),
+            data={"bookmark_state": "1"})
+        self.assertEqual(resp.status_code, 404)
+        fpd = models.FlowPageData.objects.get(
+            flow_session=foreign_fs, page_ordinal=1)
+        self.assertFalse(fpd.bookmarked)
+
+    def test_null_participation_session_ownership(self):
+        self.flow_session.participation = None
+        self.flow_session.user = self.student_participation.user
+        self.flow_session.save()
+
+        for requester in [None, factories.UserFactory()]:
+            with self.subTest(requester=requester):
+                self.client.logout()
+                if requester is not None:
+                    self.client.force_login(requester)
+                resp = self.client.post(
+                    self.get_update_page_bookmark_state_url(1),
+                    data={"bookmark_state": "1"})
+                self.assertEqual(resp.status_code, 403)
+                fpd = models.FlowPageData.objects.get(
+                    flow_session=self.flow_session, page_ordinal=1)
+                self.assertFalse(fpd.bookmarked)
+
+        self.client.force_login(self.student_participation.user)
+        self.test_success()
+
 
 class UpdateExpirationModeTest(SingleCourseQuizPageTestMixin, TestCase):
     # test flow.update_expiration_mode
