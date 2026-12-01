@@ -1,4 +1,4 @@
-import { Calendar } from 'fullcalendar';
+import { Calendar, type CalendarOptions } from 'fullcalendar';
 import dayGridPlugin from 'fullcalendar/daygrid';
 import listPlugin from 'fullcalendar/list';
 import allLocales from 'fullcalendar/locales-all';
@@ -9,7 +9,12 @@ import 'fullcalendar/skeleton.css';
 import 'fullcalendar/themes/classic/theme.css';
 import 'fullcalendar/themes/classic/palette.css';
 
-export function setupCalendar(domEl, events, initialDate, locale) {
+export function setupCalendar(
+  domEl: HTMLElement,
+  events: CalendarOptions['events'],
+  initialDate: CalendarOptions['initialDate'],
+  locale: CalendarOptions['locale'],
+): void {
   const calendar = new Calendar(domEl, {
     plugins: [dayGridPlugin, timeGridPlugin, listPlugin, themePlugin],
     locales: allLocales,

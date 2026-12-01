@@ -1,6 +1,7 @@
+import type { EditorView } from '@codemirror/view';
 import jQuery from 'jquery';
 
-export function getCookie(name) {
+export function getCookie(name: string): string | null {
   let cookieValue = null;
   if (document.cookie && document.cookie !== '') {
     const cookies = document.cookie.split(';');
@@ -18,7 +19,7 @@ export function getCookie(name) {
 
 // {{{ file upload support
 
-function embedUploadedFileViewer(mimeType, dataUrl) {
+function embedUploadedFileViewer(mimeType: string, dataUrl: string) {
   jQuery('#file_upload_viewer_div').html(
     `<object id="file_upload_viewer" data='${dataUrl}' type='${mimeType}' style='width:100%; height: 80vh;'>
     <p>(
@@ -28,9 +29,12 @@ function embedUploadedFileViewer(mimeType, dataUrl) {
   );
 }
 
-function matchUploadDataURL(dataUrl) {
+function matchUploadDataURL(dataUrl: string) {
   // take apart data URL
   const parts = dataUrl.match(/data:([^;]*)(;base64)?,([0-9A-Za-z+/]+)/);
+  if (!parts) {
+    throw new Error('File upload link is not a valid data URL');
+  }
   return {
     mimeType: parts[1],
     encoding: parts[2],
@@ -38,7 +42,9 @@ function matchUploadDataURL(dataUrl) {
   };
 }
 
-function convertUploadDataUrlToObjectUrl(dataUrlParts) {
+function convertUploadDataUrlToObjectUrl(
+  dataUrlParts: ReturnType<typeof matchUploadDataURL>,
+) {
   // https://code.google.com/p/chromium/issues/detail?id=69227#37
   const isWebKit = /WebKit/.test(navigator.userAgent);
 
@@ -54,14 +60,17 @@ function convertUploadDataUrlToObjectUrl(dataUrlParts) {
     }
 
     const blob = new Blob([view], { type: dataUrlParts.mimeType });
-    // biome-ignore lint/correctness/noUndeclaredVariables: WebKit-specific browser global
-    return webkitURL.createObjectURL(blob);
+    return URL.createObjectURL(blob);
   }
   return null;
 }
 
 export function enablePreviewForFileUpload() {
-  let dataUrl = document.getElementById('file_upload_download_link').href;
+  const downloadLink = document.getElementById('file_upload_download_link');
+  if (!(downloadLink instanceof HTMLAnchorElement)) {
+    throw new Error('File upload download link is missing');
+  }
+  let dataUrl = downloadLink.href;
   const dataUrlParts = matchUploadDataURL(dataUrl);
 
   const objUrl = convertUploadDataUrlToObjectUrl(dataUrlParts);
@@ -84,7 +93,7 @@ export function enablePreviewForFileUpload() {
 
 const pointsRegexp = /\[pts:/g;
 
-export function goToNextPointsField(view) {
+export function goToNextPointsField(view: EditorView): boolean {
   pointsRegexp.lastIndex = view.state.selection.main.head;
   const match = pointsRegexp.exec(view.state.doc.toString());
   if (match) {
@@ -95,7 +104,7 @@ export function goToNextPointsField(view) {
 }
 
 // based on https://stackoverflow.com/a/274094
-function regexLastMatch(string, regex, startpos) {
+function regexLastMatch(string: string, regex: RegExp, startpos?: number) {
   if (!regex.global) {
     throw new Error('Passed regex not global');
   }
@@ -121,7 +130,7 @@ function regexLastMatch(string, regex, startpos) {
   return lastMatch;
 }
 
-export function goToPreviousPointsField(view) {
+export function goToPreviousPointsField(view: EditorView): boolean {
   const match = regexLastMatch(
     view.state.doc.toString(),
     pointsRegexp,
@@ -140,7 +149,7 @@ export function goToPreviousPointsField(view) {
 
 // {{{ grading UI: points spec processing
 
-export { parsePointsSpecs, sumPointsSpecs } from './pointsSpecs.mjs';
+export { parsePointsSpecs, sumPointsSpecs } from './pointsSpecs.mts';
 
 // }}}
 
@@ -149,7 +158,7 @@ const SURROGATE_PAIR_REGEXP = /[\uD800-\uDBFF][\uDC00-\uDFFF]/g;
 // Match everything outside of normal chars and " (quote character)
 const NON_ALPHANUMERIC_REGEXP = /([^#-~| |!])/g;
 
-export function encodeEntities(value) {
+export function encodeEntities(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(SURROGATE_PAIR_REGEXP, (val) => {
@@ -162,7 +171,7 @@ export function encodeEntities(value) {
     .replace(/>/g, '&gt;');
 }
 
-export function truncateText(s, length) {
+export function truncateText(s: string, length: number): string {
   if (s.length > length) {
     return `${s.slice(0, length)}...`;
   }

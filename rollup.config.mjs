@@ -2,6 +2,7 @@ import commonjs from '@rollup/plugin-commonjs';
 import resolve from '@rollup/plugin-node-resolve';
 import replace from '@rollup/plugin-replace';
 import terser from '@rollup/plugin-terser';
+import typescript from '@rollup/plugin-typescript';
 import gzipPlugin from 'rollup-plugin-gzip';
 import styles from 'rollup-plugin-styler';
 import { promisify } from 'util';
@@ -14,7 +15,8 @@ const production = !process.env.ROLLUP_WATCH;
 const brotliPromise = promisify(brotliCompress);
 
 const defaultPlugins = [
-  resolve(),
+  resolve({ extensions: ['.mjs', '.js', '.json', '.node', '.ts', '.mts'] }),
+  typescript({ noEmit: false, sourceMap: true }),
   styles(),
   commonjs(),
   production && terser(), // minify, but only in production
@@ -34,7 +36,7 @@ const defaultPlugins = [
 
 const bundles = {
   base: {
-    input: 'frontend/js/base.js',
+    input: 'frontend/js/base.ts',
     output: {
       file: 'frontend-dist/bundle-base.js',
       format: 'iife',
@@ -42,7 +44,7 @@ const bundles = {
     },
   },
   'base-with-markup': {
-    input: 'frontend/js/base-with-markup.js',
+    input: 'frontend/js/base-with-markup.ts',
     output: {
       file: 'frontend-dist/bundle-base-with-markup.js',
       format: 'iife',
@@ -50,7 +52,7 @@ const bundles = {
     },
   },
   fullcalendar: {
-    input: 'frontend/js/fullcalendar.js',
+    input: 'frontend/js/fullcalendar.ts',
     output: {
       file: 'frontend-dist/bundle-fullcalendar.js',
       format: 'iife',
@@ -59,7 +61,7 @@ const bundles = {
     },
   },
   datatables: {
-    input: 'frontend/js/datatables.js',
+    input: 'frontend/js/datatables.ts',
     output: {
       file: 'frontend-dist/bundle-datatables.js',
       format: 'iife',
@@ -71,7 +73,7 @@ const bundles = {
     },
   },
   codemirror: {
-    input: 'frontend/js/codemirror.js',
+    input: 'frontend/js/codemirror.ts',
     output: {
       file: 'frontend-dist/bundle-codemirror.js',
       format: 'iife',
@@ -80,7 +82,7 @@ const bundles = {
     },
   },
   prosemirror: {
-    input: 'frontend/js/prosemirror.js',
+    input: 'frontend/js/prosemirror.ts',
     output: {
       file: 'frontend-dist/bundle-prosemirror.js',
       format: 'iife',
@@ -89,7 +91,7 @@ const bundles = {
     },
   },
   analytics: {
-    input: 'frontend/js/analytics.js',
+    input: 'frontend/js/analytics.ts',
     output: {
       // "analytics" as a file name is commonly blocked (e.g. by uBlock)
       file: 'frontend-dist/bundle-analysis.js',

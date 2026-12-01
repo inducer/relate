@@ -36,6 +36,18 @@ The SSH authentication integration test is also marked ``slow`` and requires
 ``--all --network`` (or ``--slow --network``). It depends on local SSH key
 configuration as well as network access.
 
+Frontend points-parser tests
+---------------------------
+
+``test_points_specs.py`` checks both the Python and TypeScript implementations.
+It requires Node.js 22 or newer and the npm development dependencies. The runner
+uses the TypeScript compiler to transpile ``frontend/js/pointsSpecs.mts`` in
+memory, including on Node builds without native TypeScript support. No frontend
+build is required::
+
+    npm ci
+    uv run pytest tests/test_points_specs.py
+
 Updating the snapshot
 ---------------------
 

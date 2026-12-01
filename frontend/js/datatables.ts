@@ -1,6 +1,6 @@
 import './base';
 
-import datatables from 'datatables.net';
+import datatables, { type Ext, type Language } from 'datatables.net';
 import datatablesBs from 'datatables.net-bs5/js/dataTables.bootstrap5.js';
 import jQuery from 'jquery';
 import 'datatables.net-bs5/css/dataTables.bootstrap5.css';
@@ -56,7 +56,7 @@ import language_vi from 'datatables.net-plugins/i18n/vi.mjs';
 import language_zh from 'datatables.net-plugins/i18n/zh.mjs';
 import language_zh_HANT from 'datatables.net-plugins/i18n/zh-HANT.mjs';
 
-function stripLanguageTag(localeId) {
+function stripLanguageTag(localeId: string): string | null {
   const hyphenPos = localeId.indexOf('-');
   if (hyphenPos !== -1) {
     return localeId.substring(0, hyphenPos);
@@ -64,7 +64,7 @@ function stripLanguageTag(localeId) {
   return null;
 }
 
-function addFallbacks(tbl) {
+function addFallbacks(tbl: Record<string, Language>): Record<string, Language> {
   const newtbl = { ...tbl };
   Object.keys(tbl).forEach((localeId) => {
     const strippedId = stripLanguageTag(localeId);
@@ -126,17 +126,24 @@ const i18nTables = addFallbacks({
   'az-AZ': language_az_AZ,
 });
 
-datatables(window, jQuery);
-datatablesBs(window, jQuery);
-datatablesFixedColumns(window, jQuery);
+// The runtime retains the legacy factory call, but the bundled declarations
+// expose only the DataTable constructor signature.
+type LegacyDataTablesFactory = (
+  root: Window & typeof globalThis,
+  jquery: JQueryStatic,
+) => typeof datatables;
 
-export function getI18nTable(localeId) {
+(datatables as unknown as LegacyDataTablesFactory)(window, jQuery);
+(datatablesBs as unknown as LegacyDataTablesFactory)(window, jQuery);
+(datatablesFixedColumns as unknown as LegacyDataTablesFactory)(window, jQuery);
+
+export function getI18nTable(localeId: string): Language | null {
   if (localeId in i18nTables) {
     return i18nTables[localeId];
   }
 
   const strippedId = stripLanguageTag(localeId);
-  if (strippedId in i18nTables) {
+  if (strippedId !== null && strippedId in i18nTables) {
     return i18nTables[strippedId];
   }
   return null;
@@ -144,16 +151,21 @@ export function getI18nTable(localeId) {
 
 // {{{ custom sort
 
-function removeTags(s) {
+function removeTags(s: string): string {
   return s.replace(/(<([^>]+)>)/g, '');
 }
 
-jQuery.extend(jQuery.fn.dataTableExt.oSort, {
-  'name-asc': function (s1, s2) {
+// Keep the legacy extension target; bundled types describe its modern alias.
+const legacyJQueryFn = jQuery.fn as typeof jQuery.fn & {
+  dataTableExt: { oSort: Ext['type']['order'] };
+};
+
+jQuery.extend(legacyJQueryFn.dataTableExt.oSort, {
+  'name-asc': function (s1: string, s2: string) {
     return removeTags(s1).localeCompare(removeTags(s2));
   },
 
-  'name-desc': function (s1, s2) {
+  'name-desc': function (s1: string, s2: string) {
     return removeTags(s2).localeCompare(removeTags(s1));
   },
 });

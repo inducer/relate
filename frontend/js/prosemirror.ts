@@ -37,7 +37,12 @@ import { keymap } from 'prosemirror-keymap';
 import { Node, Schema, Slice } from 'prosemirror-model';
 import { schema as basicSchema } from 'prosemirror-schema-basic';
 import { addListNodes } from 'prosemirror-schema-list';
-import { EditorState, Plugin, PluginKey } from 'prosemirror-state';
+import {
+  EditorState,
+  Plugin,
+  PluginKey,
+  type Transaction,
+} from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
 import 'prosemirror-menu/style/menu.css';
@@ -56,21 +61,22 @@ import {
   REGEX_INLINE_MATH_DOLLARS,
 } from '@benrbray/prosemirror-math';
 import markdownItMath from '@vscode/markdown-it-katex';
-import MarkdownIt from 'markdown-it';
+import MarkdownIt, { type Token } from 'markdown-it';
 import {
   defaultMarkdownSerializer,
   MarkdownParser,
   MarkdownSerializer,
+  type MarkdownSerializerState,
 } from 'prosemirror-markdown';
 import '@benrbray/prosemirror-math/dist/prosemirror-math.css';
 
 let anyEditorChangedFlag = false;
 
-export function anyEditorChanged() {
+export function anyEditorChanged(): boolean {
   return anyEditorChangedFlag;
 }
 
-export function resetAnyEditorChanged() {
+export function resetAnyEditorChanged(): void {
   anyEditorChangedFlag = false;
 }
 
@@ -116,12 +122,13 @@ const blockMathInputRule = makeBlockMathInputRule(
 const readonlyPlugin = new Plugin({
   key: new PluginKey('readonly'),
   // Allow selections but prevent any other changes
-  filterTransaction: (transaction) => transaction.docChanged === false,
+  filterTransaction: (transaction: Transaction) =>
+    transaction.docChanged === false,
 });
 
 const changeListenerPlugin = new Plugin({
   key: new PluginKey('readonly'),
-  filterTransaction: (transaction) => {
+  filterTransaction: (transaction: Transaction) => {
     if (transaction.docChanged) {
       anyEditorChangedFlag = true;
     }
@@ -131,7 +138,7 @@ const changeListenerPlugin = new Plugin({
 
 // {{{ handle markdown paste
 
-function listIsTight(tokens, i) {
+function listIsTight(tokens: readonly Token[], i: number): boolean {
   // biome-ignore lint/style/noParameterAssign: intentional loop index mutation
   while (++i < tokens.length) {
     if (tokens[i].type !== 'list_item_open') {
@@ -141,7 +148,7 @@ function listIsTight(tokens, i) {
   return false;
 }
 
-function markdownToProsemirrorParser() {
+function markdownToProsemirrorParser(): MarkdownParser {
   const mdit = MarkdownIt('commonmark', { html: false }).use(markdownItMath, {
     enableBareBlocks: true,
   });
@@ -151,23 +158,25 @@ function markdownToProsemirrorParser() {
     list_item: { block: 'list_item' },
     bullet_list: {
       block: 'bullet_list',
-      getAttrs: (_, tokens, i) => ({ tight: listIsTight(tokens, i) }),
+      getAttrs: (_: Token, tokens: Token[], i: number) => ({
+        tight: listIsTight(tokens, i),
+      }),
     },
     ordered_list: {
       block: 'ordered_list',
-      getAttrs: (tok, tokens, i) => ({
-        order: +tok.attrGet('start') || 1,
+      getAttrs: (tok: Token, tokens: Token[], i: number) => ({
+        order: Number(tok.attrGet('start')) || 1,
         tight: listIsTight(tokens, i),
       }),
     },
     heading: {
       block: 'heading',
-      getAttrs: (tok) => ({ level: +tok.tag.slice(1) }),
+      getAttrs: (tok: Token) => ({ level: +tok.tag.slice(1) }),
     },
     code_block: { block: 'code_block', noCloseToken: true },
     fence: {
       block: 'code_block',
-      getAttrs: (tok) => ({ params: tok.info || '' }),
+      getAttrs: (tok: Token) => ({ params: tok.info || '' }),
       noCloseToken: true,
     },
     hr: { node: 'horizontal_rule' },
@@ -177,7 +186,7 @@ function markdownToProsemirrorParser() {
     strong: { mark: 'strong' },
     link: {
       mark: 'link',
-      getAttrs: (tok) => ({
+      getAttrs: (tok: Token) => ({
         href: tok.attrGet('href'),
         title: tok.attrGet('title') || null,
       }),
@@ -191,8 +200,11 @@ function markdownToProsemirrorParser() {
 
 const pasteMarkdownPlugin = new Plugin({
   props: {
-    handlePaste(view, event /* , slice */) {
-      const clipboardText = event.clipboardData.getData('text/plain');
+    handlePaste(
+      view: EditorView,
+      event: ClipboardEvent /* , slice */,
+    ): boolean {
+      const clipboardText = event.clipboardData?.getData('text/plain');
       if (!clipboardText) {
         return false;
       }
@@ -215,12 +227,12 @@ const pasteMarkdownPlugin = new Plugin({
 const markdownSerializer = new MarkdownSerializer(
   {
     ...defaultMarkdownSerializer.nodes,
-    math_inline(state, node) {
+    math_inline(state: MarkdownSerializerState, node: Node): void {
       state.write('$');
       state.text(node.textContent, false);
       state.write('$');
     },
-    math_display(state, node) {
+    math_display(state: MarkdownSerializerState, node: Node): void {
       state.write('$$\n');
       state.text(node.textContent, false);
       state.write('\n$$');
@@ -230,9 +242,9 @@ const markdownSerializer = new MarkdownSerializer(
   defaultMarkdownSerializer.marks,
 );
 
-function clipboardTextSerializer(slice) {
+function clipboardTextSerializer(slice: Slice): string {
   // Try to create a full document from the slice content to serialize as Markdown
-  let doc;
+  let doc: Node | null;
   try {
     doc = schema.topNodeType.createAndFill(null, slice.content);
   } catch (_e) {
@@ -247,7 +259,16 @@ function clipboardTextSerializer(slice) {
 
 // }}}
 
-export function editorFromTextArea(textarea, autofocus) {
+export function editorFromTextArea(
+  textarea: HTMLTextAreaElement,
+  autofocus: boolean,
+): EditorView {
+  const parent = textarea.parentNode;
+  if (!parent) {
+    throw new Error(
+      'Cannot create a ProseMirror editor for a detached textarea',
+    );
+  }
   const plugins = [
     ...exampleSetup({ schema }),
     mathPlugin,
@@ -271,16 +292,20 @@ export function editorFromTextArea(textarea, autofocus) {
   // Change listener should be after readonly.
   plugins.push(changeListenerPlugin);
 
-  let docJson = null;
+  let docJson: unknown = null;
   if (textarea.value) {
     docJson = JSON.parse(textarea.value);
   }
 
-  let doc;
+  let doc: Node | null;
   if (docJson) {
     doc = Node.fromJSON(schema, docJson);
   } else {
     doc = schema.topNodeType.createAndFill();
+  }
+
+  if (!doc) {
+    throw new Error('Cannot create an empty ProseMirror document');
   }
 
   const state = EditorState.create({ schema, plugins, doc });
@@ -298,7 +323,7 @@ export function editorFromTextArea(textarea, autofocus) {
     });
   }
 
-  textarea.parentNode.insertBefore(editorElt, textarea);
+  parent.insertBefore(editorElt, textarea);
 
   textarea.style.display = 'none';
   if (textarea.form) {

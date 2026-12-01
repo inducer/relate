@@ -4,6 +4,30 @@ import 'video.js';
 
 import '../css/base-with-markup.css';
 
+export interface MathJaxMathItem {
+  display: boolean;
+  math: string;
+  typesetRoot?: HTMLElement | null;
+}
+
+export interface MathJaxStartup {
+  ready?: () => void;
+  // MathJax populates these fields before calling the configured ready hook.
+  defaultReady?: () => void;
+  promise?: Promise<unknown>;
+  document?: { math: Iterable<MathJaxMathItem> };
+}
+
+export interface MathJaxConfiguration {
+  tex?: {
+    inlineMath?: [string, string][];
+    displayMath?: [string, string][];
+  };
+  loader?: { paths?: Record<string, string> };
+  options?: { processHtmlClass?: string };
+  startup: MathJaxStartup;
+}
+
 // Pre-built regex patterns for recognized matrix environments (global flag for all matches)
 const MATRIX_PATTERNS = [
   'pmatrix',
@@ -23,7 +47,7 @@ const MATRIX_PATTERNS = [
  * into a numpy array literal.
  * Rows are delimited by \\ and columns by &.
  */
-function matrixBodyToNumpy(body) {
+function matrixBodyToNumpy(body: string): string {
   const rows = body
     .split(/\\\\(?:\[[^\]]*\])?/)
     .map((row) => row.trim())
@@ -39,9 +63,9 @@ function matrixBodyToNumpy(body) {
  * Given a TeX source string, return newline-joined NumPy array literals for
  * all matrix environments found (in document order), or null if none found.
  */
-function latexToNumpyCode(tex) {
+function latexToNumpyCode(tex: string): string | null {
   // Collect all matches with their positions so we can sort by document order.
-  const hits = [];
+  const hits: { index: number; body: string }[] = [];
   for (const p of MATRIX_PATTERNS) {
     p.lastIndex = 0;
     let m;
@@ -69,7 +93,7 @@ function latexToNumpyCode(tex) {
  * Copy text to the clipboard.  Falls back to execCommand when the Clipboard
  * API is unavailable (e.g. non-secure contexts).
  */
-function copyText(text) {
+function copyText(text: string): Promise<void> {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     return navigator.clipboard.writeText(text);
   }
@@ -99,7 +123,7 @@ function copyText(text) {
  */
 const numpyButtonText = 'Copy matrices in numpy format';
 
-function addNumpyCopyButtons() {
+function addNumpyCopyButtons(): void {
   const mjax = window.MathJax;
   const doc = mjax && mjax.startup && mjax.startup.document;
   if (!doc) {
@@ -134,7 +158,7 @@ function addNumpyCopyButtons() {
     btn.className = 'relate-numpy-copy btn btn-sm btn-outline-secondary';
     btn.textContent = numpyButtonText;
     btn.title = numpyCode;
-    let resetTimeoutId;
+    let resetTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
     btn.addEventListener('click', () => {
       copyText(numpyCode)
@@ -190,8 +214,8 @@ window.MathJax = {
   },
   startup: {
     ready() {
-      window.MathJax.startup.defaultReady();
-      window.MathJax.startup.promise.then(() => {
+      window.MathJax.startup.defaultReady!();
+      window.MathJax.startup.promise!.then(() => {
         addNumpyCopyButtons();
       });
     },
