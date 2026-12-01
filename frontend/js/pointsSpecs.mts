@@ -1,4 +1,17 @@
-function parseFloatRobust(s) {
+export interface PointsSpec {
+  points: number | null;
+  maxPoints: number | null;
+  identifier: string | null;
+  matchStart: number;
+  matchLength: number;
+}
+
+export interface PointsTotal {
+  points: number | null;
+  maxPoints: number | null;
+}
+
+function parseFloatRobust(s: string): number {
   const result = Number.parseFloat(s);
   if (Number.isNaN(result)) {
     throw new Error(`Numeral not understood: ${s}`);
@@ -6,8 +19,8 @@ function parseFloatRobust(s) {
   return result;
 }
 
-export function parsePointsSpecs(feedbackText) {
-  const result = [];
+export function parsePointsSpecs(feedbackText: string): PointsSpec[] {
+  const result: PointsSpec[] = [];
   const pointsRegex = /\[pts:\s*([^\]]*)\]/g;
   const pointsBodyRegex =
     /^([-0-9.]*)\s*((?:\/\s*[-0-9.]*)?)\s*((?:#[a-zA-Z_]\w*)?)\s*$/;
@@ -25,12 +38,12 @@ export function parsePointsSpecs(feedbackText) {
     }
 
     const [_fullMatch, pointsStr, maxPointsStr, identifierStr] = match;
-    let points = null;
+    let points: number | null = null;
     if (pointsStr.length) {
       points = parseFloatRobust(pointsStr);
     }
 
-    let maxPoints = null;
+    let maxPoints: number | null = null;
     if (maxPointsStr.length) {
       maxPoints = parseFloatRobust(maxPointsStr.substring(1));
       if (maxPoints <= 0) {
@@ -38,7 +51,7 @@ export function parsePointsSpecs(feedbackText) {
       }
     }
 
-    let identifier = null;
+    let identifier: string | null = null;
     if (identifierStr.length) {
       identifier = identifierStr;
     }
@@ -56,9 +69,11 @@ export function parsePointsSpecs(feedbackText) {
 }
 
 // Totals stay null when no corresponding values occur in the specs.
-export function sumPointsSpecs(pointsSpecs) {
-  let points = null;
-  let maxPoints = null;
+export function sumPointsSpecs(
+  pointsSpecs: readonly PointsSpec[],
+): PointsTotal {
+  let points: number | null = null;
+  let maxPoints: number | null = null;
 
   for (const pspec of pointsSpecs) {
     if (pspec.points === null) {

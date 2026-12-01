@@ -10,8 +10,6 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44",
-    "fullcalendar": "^7.1.5",
-    "temporal-polyfill": "^1.0.6",
     "@lezer/highlight": "^1.2.5",
     "@mathjax/mathjax-bbm-font-extension": "^4.1.3",
     "@mathjax/mathjax-bboldx-font-extension": "^4.1.3",
@@ -29,6 +27,7 @@
     "datatables.net-fixedcolumns": "^6.1.2",
     "datatables.net-fixedcolumns-bs5": "^6.1.2",
     "datatables.net-plugins": "^3.1.5",
+    "fullcalendar": "^7.1.5",
     "htmx.org": "^2",
     "jquery": "^3.5 <5",
     "jstree": "^3.3.17",
@@ -49,6 +48,7 @@
     "select2": ">=4.0.13 <4.3.0",
     "select2-bootstrap-theme": "^0.1.0-beta.10",
     "sparklines": "^1.3.0",
+    "temporal-polyfill": "^1.0.6",
     "video.js": "^10.7.0"
   },
   "//dependencies": {
@@ -66,6 +66,10 @@
     "@rollup/plugin-node-resolve": "^16.0.3",
     "@rollup/plugin-replace": "^6.0.3",
     "@rollup/plugin-terser": "^1.0.2",
+    "@rollup/plugin-typescript": "^12.3.1",
+    "@types/bootstrap": "^5.2.11",
+    "@types/jquery": "^3.5.34",
+    "@types/select2": "^4.0.63",
     "autoprefixer": "^10.7.1",
     "less": "^4.9.1",
     "npm-run-all": "^4.1.5",
@@ -73,7 +77,9 @@
     "rollup-plugin-gzip": "^4.2.3",
     "rollup-plugin-styler": "^3.0.1",
     "sass": "<1.109",
-    "serve": "^14.2.8"
+    "serve": "^14.2.8",
+    "tslib": "^2.9.1",
+    "typescript": "^5.9.3"
   },
   "scripts": {
     "build:base": "rollup --config --configBundle=base",
@@ -85,6 +91,7 @@
     "build:analytics": "rollup --config --configBundle=analytics",
     "build": "run-p build:*",
     "dev": "rollup --config --watch",
-    "lint": "biome check frontend/js/ rollup.config.mjs"
+    "lint": "biome check frontend/js/ tests/js/ rollup.config.mjs",
+    "typecheck": "tsc --noEmit"
   }
 }

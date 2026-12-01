@@ -1,16 +1,17 @@
 import Sparkline from 'sparklines';
 
 document.addEventListener('DOMContentLoaded', () => {
-  document.querySelectorAll('.relate-sparkline').forEach((el) => {
+  document.querySelectorAll<HTMLElement>('.relate-sparkline').forEach((el) => {
     const rawData = el.dataset.points;
     if (!rawData) {
       return;
     }
-    const raw = JSON.parse(rawData);
+    // The server supplies one nullable numeric value per quartile.
+    const raw: (number | null)[] = JSON.parse(rawData);
     // Only include quartiles that have actual data (non-null).
     const available = raw
       .map((v, i) => ({ quartile: i + 1, pct: v === null ? null : v * 100 }))
-      .filter((d) => d.pct !== null);
+      .filter((d): d is { quartile: number; pct: number } => d.pct !== null);
     if (available.length === 0) {
       return;
     }

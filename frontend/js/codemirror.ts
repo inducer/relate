@@ -24,7 +24,7 @@ import {
 } from '@codemirror/language';
 import { yaml as yamlStreamParser } from '@codemirror/legacy-modes/mode/yaml';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import {
   drawSelection,
   dropCursor,
@@ -33,28 +33,30 @@ import {
   highlightActiveLineGutter,
   highlightSpecialChars,
   highlightTrailingWhitespace,
+  type KeyBinding,
   keymap,
   lineNumbers,
   rectangularSelection,
+  type ViewUpdate,
 } from '@codemirror/view';
 
 import { tags } from '@lezer/highlight';
 import { emacs } from '@replit/codemirror-emacs';
-import { Vim, vim } from '@replit/codemirror-vim';
+import { type CodeMirrorV, Vim, vim } from '@replit/codemirror-vim';
 
 let anyEditorChangedFlag = false;
 
-export function anyEditorChanged() {
+export function anyEditorChanged(): boolean {
   return anyEditorChangedFlag;
 }
 
-export function resetAnyEditorChanged() {
+export function resetAnyEditorChanged(): void {
   anyEditorChangedFlag = false;
 }
 
 const myListener = new Compartment();
 
-const rlDefaultKeymap = [
+const rlDefaultKeymap: KeyBinding[] = [
   ...closeBracketsKeymap,
   ...defaultKeymap,
   ...searchKeymap,
@@ -79,7 +81,7 @@ const highlightStyle = HighlightStyle.define([
 
 const yaml = () => StreamLanguage.define(yamlStreamParser);
 
-const defaultExtensionsBase = [
+const defaultExtensionsBase: Extension[] = [
   lineNumbers(),
   history(),
   foldGutter(),
@@ -101,16 +103,22 @@ const defaultExtensionsBase = [
 
 // based on https://codemirror.net/docs/migration/
 export function editorFromTextArea(
-  textarea,
-  extensions,
-  autofocus,
-  additionalKeys,
-) {
+  textarea: HTMLTextAreaElement,
+  extensions: Extension[],
+  autofocus: boolean,
+  additionalKeys: readonly KeyBinding[],
+): EditorView {
+  const parent = textarea.parentNode;
+  if (!parent) {
+    throw new Error(
+      'Cannot create a CodeMirror editor for a detached textarea',
+    );
+  }
   // vim/emacs must come before other extensions
   extensions.push(
     ...defaultExtensionsBase,
     keymap.of([...rlDefaultKeymap, ...additionalKeys]),
-    EditorView.updateListener.of((viewUpdate) => {
+    EditorView.updateListener.of((viewUpdate: ViewUpdate) => {
       if (viewUpdate.docChanged) {
         anyEditorChangedFlag = true;
       }
@@ -128,7 +136,7 @@ export function editorFromTextArea(
 
   const view = new EditorView({ doc: textarea.value, extensions });
 
-  textarea.parentNode.insertBefore(view.dom, textarea);
+  parent.insertBefore(view.dom, textarea);
   textarea.style.display = 'none';
   if (textarea.form) {
     textarea.form.addEventListener('submit', () => {
@@ -146,17 +154,21 @@ export function editorFromTextArea(
   return view;
 }
 
-export function setListener(view, fn) {
+export function setListener(
+  view: EditorView,
+  fn: (update: ViewUpdate) => void,
+): void {
   view.dispatch({
     effects: myListener.reconfigure(EditorView.updateListener.of(fn)),
   });
 }
 
-Vim.defineEx('write', 'w', (cm) => {
-  const form = cm.cm6.dom.closest('form');
+Vim.defineEx('write', 'w', (cm: CodeMirrorV) => {
+  const view: EditorView = cm.cm6;
+  const form = view.dom.closest('form');
   if (form) {
     // prefer 'submit' over 'save' on flow pages
-    let submitButton = form.querySelector(
+    let submitButton = form.querySelector<HTMLInputElement>(
       "input[type='submit'][name='submit']",
     );
     if (submitButton) {
@@ -165,7 +177,7 @@ Vim.defineEx('write', 'w', (cm) => {
       return;
     }
 
-    submitButton = form.querySelector("input[type='submit']");
+    submitButton = form.querySelector<HTMLInputElement>("input[type='submit']");
     if (submitButton) {
       anyEditorChangedFlag = false;
       submitButton.click();

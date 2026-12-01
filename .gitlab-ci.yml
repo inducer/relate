@@ -23,6 +23,8 @@ stages:
 .test-template: &test
   <<: *install-deps
   script:
+    # The parser parity tests transpile TypeScript with the npm dev dependency.
+    - npm ci --ignore-scripts
     - "bash ./.ci/run-tests-for-ci.sh"
   stage: tests
   except:

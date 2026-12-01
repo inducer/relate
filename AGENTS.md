@@ -14,13 +14,15 @@ Python package management and rollup/npm for JS/frontend package management.
 - `course/`: Core LMS business logic
 - `relate/`: Supporting functionality
 - `docker-image-run-py/`: Code for building the Python autograder Docker images
-- `frontend/`: JS frontend code (uses an ESLint configuration)
+- `frontend/`: TypeScript frontend code (uses Biome for linting/formatting)
 - `prairietest/`: Interoperability with PrairieTest test center management
 - `tests/`: pytest-driven test suite
 
 ## Linting
 
 Always ensure `uv run ruff check` passes before finishing a change.
+For frontend changes, also run `npm run lint`, `npm run typecheck`, and
+`npm run build`.
 
 ## Type Checking
 

@@ -10,7 +10,12 @@ import 'htmx.org';
 
 import '../css/base.scss';
 
-select2(jQuery);
+// Select2's declarations describe the jQuery plugin, not its CommonJS factory.
+const installSelect2 = select2 as unknown as (
+  root: Window,
+  jquery: JQueryStatic,
+) => JQueryStatic;
+installSelect2(window, jQuery);
 
 document.addEventListener('DOMContentLoaded', () => {
   // document.body is not available until the DOM is loaded.
