@@ -73,7 +73,7 @@
     "rollup-plugin-gzip": "^4.2.0",
     "rollup-plugin-styler": "^3.0.1",
     "sass": "<1.108",
-    "serve": "^14.2.6"
+    "serve": "^14.2.8"
   },
   "scripts": {
     "build:base": "rollup --config --configBundle=base",
