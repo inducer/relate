@@ -28,6 +28,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, TypedDict, cast
 
 import pytest
@@ -61,17 +62,40 @@ def run_points_javascript(text: str, operation: str) -> object:
 
     runner = Path(__file__).parent / "js" / "parse_points_specs.mjs"
 
-    completed = subprocess.run(
-        [node, str(runner), operation],
-        # JSON escapes preserve lone surrogates across the UTF-8 boundary.
-        input=json.dumps(text, ensure_ascii=True),
-        text=True,
-        encoding="utf-8",
-        capture_output=True,
-        check=True,
-        timeout=10,
-    )
-    response = json.loads(completed.stdout)
+    with TemporaryDirectory(prefix="relate-points-") as directory:
+        input_path = Path(directory) / "input.json"
+        progress_path = Path(directory) / "progress.txt"
+        output_path = Path(directory) / "stdout.txt"
+        error_path = Path(directory) / "stderr.txt"
+        # Close the file before Node opens it, including on Windows. JSON escapes
+        # preserve lone surrogates across the UTF-8 boundary.
+        input_path.write_text(json.dumps(text, ensure_ascii=True), encoding="utf-8")
+        failure = None
+        with output_path.open("wb") as stdout, error_path.open("wb") as stderr:
+            try:
+                subprocess.run(
+                    [node, str(runner), operation, str(input_path), str(progress_path)],
+                    stdin=subprocess.DEVNULL,
+                    stdout=stdout,
+                    stderr=stderr,
+                    check=True,
+                    timeout=10,
+                )
+            except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+                failure = str(exc)
+
+        output = output_path.read_text(encoding="utf-8", errors="replace")
+        if failure is not None:
+            progress = (
+                progress_path.read_text(encoding="utf-8")
+                if progress_path.exists() else "No progress recorded (startup/imports)."
+            )
+            errors = error_path.read_text(encoding="utf-8", errors="replace")
+            pytest.fail(
+                f"JavaScript points runner failed: {failure}\n"
+                f"Progress:\n{progress}\nStdout:\n{output}\nStderr:\n{errors}")
+
+        response = json.loads(output)
     if "error" in response:
         raise ValueError(response["error"])
     return response["result"]
