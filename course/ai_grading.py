@@ -152,8 +152,8 @@ def get_openai_client(course: Course) -> OpenAI:
 
 
 # Bound evidence independently of the trusted rubric, which must retain all markers.
-MAX_SECTION_CHARACTERS = 20000
-MAX_EVIDENCE_CHARACTERS = 80000
+MAX_SECTION_CHARACTERS = 100_000
+MAX_EVIDENCE_CHARACTERS = 500_000
 MAX_SECTIONS = 32
 
 
