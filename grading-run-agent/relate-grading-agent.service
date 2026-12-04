@@ -1,0 +1,28 @@
+[Unit]
+Description=RELATE rootless Podman grading agent
+Documentation=file:%h/relate/grading-run-agent/README.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/relate
+ExecStart=%h/.local/bin/uv run --script %h/relate/grading-run-agent/agent.py --config %h/.config/relate-grading-agent/config.json
+Restart=on-failure
+RestartSec=10
+UMask=0077
+# Rootless Podman needs delegated cgroups, user namespaces, newuidmap/newgidmap
+# and access to its own storage. Do not set NoNewPrivileges or RestrictNamespaces
+# on the agent service: the CONTAINERS receive no-new-privileges instead.
+Delegate=yes
+KillMode=control-group
+TimeoutStopSec=90
+LimitNOFILE=4096
+TasksMax=2048
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target
