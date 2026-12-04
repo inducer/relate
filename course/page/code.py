@@ -70,13 +70,12 @@ from course.page.base import (
 from course.page.code_run_backend import RunRequest, RunResponse
 from course.repo import FileSystemFakeRepo, get_repo_blob
 from course.validation import IdentifierStr, Markup, RepoPathStr, get_validation_context
+from relate.grading_client import (
+    get_grading_image,
+    request_run,  # ruff: ignore[unused-import] -- public compatibility entry point
+    request_run_with_retries,
+)
 from relate.utils import StyledVerticalForm, string_concat
-
-
-# DEBUGGING SWITCH:
-# True for 'spawn containers' (normal operation)
-# False for 'just connect to localhost:CODE_QUESTION_CONTAINER_PORT' as runcode'
-SPAWN_CONTAINERS = True
 
 
 # {{{ html sanitization helper
@@ -199,249 +198,6 @@ class CodeForm(StyledVerticalForm):
     def clean(self):
         # FIXME Should try compilation
         pass
-
-
-CODE_QUESTION_CONTAINER_PORT = 9941
-DOCKER_TIMEOUT = 15
-
-
-class InvalidPingResponse(RuntimeError):
-    pass
-
-
-def request_run(
-            run_req: RunRequest,
-            run_timeout: float,
-            image: str | None = None
-        ) -> RunResponse:
-    import errno
-    import http.client as http_client
-
-    import docker
-    from docker.errors import APIError as DockerAPIError
-
-    debug = False
-    if debug:
-        def debug_print(s):
-            print(s)
-    else:
-        def debug_print(s):
-            pass
-
-    command_path = "/opt/runcode/runcode"
-    user = "runcode"
-
-    # The following is necessary because tests don't arise from a CodeQuestion
-    # object, so we provide a fallback.
-    debug_print(f"Image is {image!r}.")
-    from django.conf import settings
-    if image is None:
-        image = not_none(settings.RELATE_DOCKER_RUNPY_IMAGE)
-
-    if SPAWN_CONTAINERS:
-        docker_url = getattr(settings, "RELATE_DOCKER_URL",
-                "unix://var/run/docker.sock")
-        docker_tls = getattr(settings, "RELATE_DOCKER_TLS_CONFIG",
-                None)
-        docker_cnx = docker.DockerClient(
-                base_url=docker_url,
-                tls=docker_tls,
-                timeout=DOCKER_TIMEOUT,
-                version="1.24")
-
-        mem_limit = 384*10**6
-        container = docker_cnx.containers.create(
-                image=image,
-                command=[
-                    command_path,
-                    "-1"],
-                mem_limit=mem_limit,
-                memswap_limit=mem_limit,
-                publish_all_ports=True,
-                detach=True,
-                # Do not enable: matplotlib stops working if enabled.
-                # read_only=True,
-                user=user)
-
-    else:
-        container = None
-
-    connect_host_ip = "localhost"
-
-    try:
-        # FIXME: Prohibit networking
-
-        if container is not None:
-            container.start()
-            container_props = docker_cnx.api.inspect_container(container.id)
-
-            port_infos = (container_props
-                ["NetworkSettings"]["Ports"]
-                [f"{CODE_QUESTION_CONTAINER_PORT}/tcp"])
-
-            if not port_infos:
-                raise ValueError("got empty list of container ports")
-            port_info = port_infos[0]
-
-            port_host_ip = port_info.get("HostIp")
-
-            if port_host_ip != "0.0.0.0":
-                connect_host_ip = port_host_ip
-
-            port = int(port_info["HostPort"])
-        else:
-            port = CODE_QUESTION_CONTAINER_PORT
-
-        from time import sleep, time
-        start_time = time()
-
-        # {{{ ping until response received
-
-        from traceback import format_exc
-
-        def check_timeout():
-            if time() - start_time < DOCKER_TIMEOUT:
-                sleep(0.1)
-                # and retry
-            else:
-                return RunResponse(
-                        result="uncaught_error",
-                        message="Timeout waiting for container.",
-                        traceback="".join(format_exc()),
-                        exec_host=connect_host_ip,
-                        )
-
-        if not connect_host_ip:
-            # for compatibility with podman
-            connect_host_ip = "localhost"
-
-        while True:
-            try:
-                connection = http_client.HTTPConnection(connect_host_ip, port)
-
-                connection.request("GET", "/ping")
-
-                response = connection.getresponse()
-                response_data = response.read().decode()
-
-                if response_data != "OK":
-                    raise InvalidPingResponse()
-
-                break
-
-            except (http_client.BadStatusLine, InvalidPingResponse):
-                ct_res = check_timeout()
-                if ct_res is not None:
-                    return ct_res
-
-            except OSError as e:
-                if e.errno in [errno.ECONNRESET, errno.ECONNREFUSED]:
-                    ct_res = check_timeout()
-                    if ct_res is not None:
-                        return ct_res
-
-                else:
-                    raise
-
-        # }}}
-
-        debug_print("PING SUCCESSFUL")
-
-        try:
-            # Add a second to accommodate 'wire' delays
-            connection = http_client.HTTPConnection(connect_host_ip, port,
-                    timeout=1 + run_timeout)
-
-            headers = {"Content-type": "application/json"}
-
-            json_run_req = run_req.model_dump_json().encode("utf-8")
-
-            from time import time
-            start_time = time()
-
-            debug_print("BEFPOST")
-            connection.request("POST", "/run-python", json_run_req, headers)
-            debug_print("AFTPOST")
-
-            http_response = connection.getresponse()
-            debug_print("GETR")
-            response_data = http_response.read().decode("utf-8")
-            debug_print("READR")
-
-            end_time = time()
-
-            result = RunResponse.model_validate_json(response_data)
-
-            result.feedback = [*result.feedback,
-                (f"Execution time: {end_time - start_time:.1f} s "
-                f"-- Time limit: {run_timeout:.1f} s")]
-
-            result.exec_host = connect_host_ip
-
-            return result
-
-        except TimeoutError:
-            return RunResponse(
-                    result="timeout",
-                    exec_host=connect_host_ip,
-                    )
-    finally:
-        if container is not None:
-            debug_print(f"-----------BEGIN DOCKER LOGS for {container.id}")
-            debug_print(container.logs())
-            debug_print(f"-----------END DOCKER LOGS for {container.id}")
-
-            try:
-                container.remove(force=True)
-            except DockerAPIError:
-                # Oh well. No need to bother the students with this nonsense.
-                pass
-
-
-def is_nuisance_failure(result: RunResponse):
-    if result.result != "uncaught_error":
-        return False
-
-    if result.traceback is not None:
-        if "BadStatusLine" in result.traceback:
-
-            # Occasionally, we fail to send a POST to the container, even after
-            # the initial ping GET succeeded, for (for now) mysterious reasons.
-            # Just try again.
-
-            return True
-
-        if "bind: address already in use" in result.traceback:
-            # https://github.com/docker/docker/issues/8714
-
-            return True
-
-        if ("requests.packages.urllib3.exceptions.NewConnectionError"
-                in result.traceback):
-            return True
-
-        if "http.client.RemoteDisconnected" in result.traceback:
-            return True
-
-        if "[Errno 113] No route to host" in result.traceback:
-            return True
-
-    return False
-
-
-def request_run_with_retries(
-            run_req: RunRequest,
-            run_timeout: float,
-            image: str | None = None,
-            retry_count: int = 3):
-    while True:
-        result = request_run(run_req, run_timeout, image=image)
-
-        if retry_count and is_nuisance_failure(result):
-            retry_count -= 1
-            continue
-
-        return result
 
 
 class CodeQuestion(PageBaseWithTitle, PageBaseWithValue, ABC):
@@ -580,14 +336,21 @@ class CodeQuestion(PageBaseWithTitle, PageBaseWithValue, ABC):
     .. attribute:: docker_image
 
         Optional.
-        Specific Docker image within which to run code for the participants
-        answer.  This overrides the image set in the `local_settings.py`
-        configuration.  The Docker image should provide two files; these are
-        supplied in RELATE's standard Python Docker image by `course/page/
-        code_run_backend_python.py` and `course/page/code_feedback.py`, for
-        instance.  Consult `docker-image-run-py/docker-build.sh` for one
-        example of a local build.  The Docker image should already be loaded
-        on the system (RELATE does not pull the image automatically).
+        Container image reference for the participant's answer, overriding
+        RELATE_GRADING_IMAGE. Both default and overridden references must match
+        the Django setting RELATE_GRADING_ALLOWED_IMAGES, a list of case-sensitive
+        fnmatch patterns (empty or unset denies all images). This centralized
+        frontend policy is checked before contacting agents; agents trust the
+        frontend's image selection and only validate reference syntax.
+        Prefer immutable registry digest references. Agents pull missing images
+        automatically; use their image preparation endpoint to prewarm images.
+        The image must implement the agent's single-shot protocol:
+        /opt/runcode/runcode runs with no arguments and always emits and flushes
+        RELATE-RUNCODE-READY followed by an ASCII newline on stdout after imports,
+        before reading one RunRequest JSON object on stdin through EOF. It then
+        writes exactly one RunResponse JSON object on stdout and exits. No other
+        protocol stdout is permitted. See grading-run-agent/README.md and
+        docker-image-run-py/ for the protocol and an example image build.
 
     * ``data_files``: A dictionary mapping file names from :attr:`data_files`
       to :class:`bytes` instances with that file's contents.
@@ -897,9 +660,7 @@ class CodeQuestion(PageBaseWithTitle, PageBaseWithValue, ABC):
                         "time": format_datetime_local(local_now())
                     })
 
-                if (
-                        not page_context.in_sandbox
-                        and not is_nuisance_failure(response)):
+                if not page_context.in_sandbox:
                     try:
                         from django.core.mail import EmailMessage
                         msg = EmailMessage("".join(["[%s:%s] ",
@@ -1022,6 +783,8 @@ class CodeQuestion(PageBaseWithTitle, PageBaseWithValue, ABC):
                         "".join(
                             f"<li>{sanitize(fb_item)}</li>"
                             for fb_item in response.feedback))
+        if response.message:
+            feedback_bits.append(f"<pre>{escape(response.message)}</pre>")
         if response.traceback:
             feedback_bits.append("".join([
                 "<p>",
@@ -1374,8 +1137,7 @@ class PythonCodeQuestion(CodeQuestion, PageBaseWithoutHumanGrading):
 
     @property
     def container_image(self):
-        from django.conf import settings
-        return settings.RELATE_DOCKER_RUNPY_IMAGE
+        return get_grading_image(self.docker_image)
 
     @property
     @override
@@ -1513,8 +1275,7 @@ class PythonCodeQuestionWithHumanTextFeedback(
 
     @property
     def container_image(self):
-        from django.conf import settings
-        return settings.RELATE_DOCKER_RUNPY_IMAGE
+        return get_grading_image(self.docker_image)
 
     @property
     @override

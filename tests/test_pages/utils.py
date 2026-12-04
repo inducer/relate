@@ -23,88 +23,21 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 """
 
-from django.test import override_settings
+import os
+from unittest import SkipTest
+
+from relate.grading_client import Config
 
 
-# Switch for test locally
-Debug = False
-
-GITLAB_CI = "GITLAB_CI"
-
-# Controller in CI scripts
-ENABLE_DOCKER_TEST = "ENABLE_DOCKER_TEST"
-
-
-def _skip_real_docker_test():
-    import os
-
-    # Skipping CI
-    for skipped_ci in [GITLAB_CI]:
-        if os.environ.get(skipped_ci):
-            print(f"Running on {skipped_ci}")
-            return True
-
-    # For debugging on local Windows or Mac
-    if Debug:
-        # Uncomment for tests in Windows when docker-machine is not started
-        # for env_variable in [DOCKER_HOST, DOCKER_CERT_PATH, DOCKER_TLS_VERIFY]:
-        #     if env_variable not in os.environ:
-        #         return True
-        return False
-
-    import sys
-    if sys.platform.startswith("win"):
-        return True
-
-    if sys.platform.startswith("darwin"):
-        return True
-
-    return False
-
-
-skip_real_docker_test = _skip_real_docker_test()
-SKIP_REAL_DOCKER_REASON = "These are tests for real docker"
-
-REAL_RELATE_DOCKER_URL = "unix:///var/run/docker.sock"
-REAL_RELATE_DOCKER_TLS_CONFIG = None
-REAL_RELATE_DOCKER_RUNPY_IMAGE = "inducer/relate-runcode-python"
-
-
-class RealDockerTestMixin:
-    """
-    This is used for code question test with real docker container.
-    Note: the test speed is slow when using this mixin.
-    """
+class RealGradingAgentTestMixin:
+    """Opt-in integration tests using the configured mTLS grading agents."""
 
     @classmethod
     def setUpClass(cls):
-        from unittest import SkipTest
-        if skip_real_docker_test:
-            raise SkipTest(SKIP_REAL_DOCKER_REASON)
+        if os.environ.get("ENABLE_GRADING_AGENT_TEST") != "1":
+            raise SkipTest("set ENABLE_GRADING_AGENT_TEST=1 to use real grading agents")
 
+        # Validate existing Django settings; never provision a runtime or replace
+        # credentials/endpoints implicitly for integration tests.
+        Config.load()
         super().setUpClass()
-        cls.override_docker_settings = override_settings(
-            RELATE_DOCKER_URL=REAL_RELATE_DOCKER_URL,
-            RELATE_DOCKER_RUNPY_IMAGE=REAL_RELATE_DOCKER_RUNPY_IMAGE,
-            RELATE_DOCKER_TLS_CONFIG=REAL_RELATE_DOCKER_TLS_CONFIG
-        )
-        cls.override_docker_settings.enable()
-        cls.make_sure_docker_image_pulled()
-
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        cls.override_docker_settings.disable()
-
-    @classmethod
-    def make_sure_docker_image_pulled(cls):
-        import docker
-        cli = docker.Client(
-            base_url=REAL_RELATE_DOCKER_URL,
-            tls=None,
-            timeout=15,
-            version="1.19")
-
-        if not bool(cli.images(REAL_RELATE_DOCKER_RUNPY_IMAGE)):
-            # This should run only once and get cached on Travis-CI
-            cli.pull(REAL_RELATE_DOCKER_RUNPY_IMAGE)
