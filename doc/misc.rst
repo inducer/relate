@@ -116,31 +116,115 @@ information. This will be better as soon as you provide actual caches (the "CACH
 option :file:`local_settings.py`).
 
 
-Additional setup steps for Docker
----------------------------------
+Code execution with rootless grading agents
+-------------------------------------------
 
-To allow running code questions, install docker and give Relate access. The simplest
-way to do so is (on a Debian/Ubuntu system)::
+Code questions use standalone HTTPS grading agents, not a Docker daemon accessed
+by Django. Deploy each agent as a dedicated unprivileged user with rootless
+Podman and delegated cgroup v2 resource controllers, preferably on a separate
+host or VM for untrusted submissions. The agent needs neither the RELATE
+frontend nor its database. See the `grading agent deployment and protocol guide
+<https://github.com/inducer/relate/blob/master/grading-run-agent/README.md>`_
+for installation, service configuration, image allowlisting, and resource and
+storage limits.
 
-    apt install docker.io
+Configure the Django web and worker processes in :file:`local_settings.py`::
 
-Then add the user that runs Relate to the ``docker`` group in
-:file:`/etc/group`.  For deployment, this may be the ``www-data`` user.
-You should also pull the default container image::
+    RELATE_GRADING_AGENTS = ["https://grader.example.edu:9443"]
+    RELATE_GRADING_CA_CERT = "/etc/relate/grading-server-ca.pem"
+    RELATE_GRADING_CLIENT_CERT = "/etc/relate/grading-client.pem"
+    RELATE_GRADING_CLIENT_KEY = "/etc/relate/grading-client.key"
+    # Replace with your rebuilt image's actual immutable digest.
+    RELATE_GRADING_IMAGE = "registry.example.edu/relate/graders/python@sha256:..."
+    RELATE_GRADING_ALLOWED_IMAGES = [RELATE_GRADING_IMAGE]
 
-    docker pull inducer/relate-runpy-amd64
+``RELATE_GRADING_AGENTS`` is a nonempty list of HTTPS origins, without paths,
+credentials, queries, or fragments. The CA bundle verifies agent server
+certificates, including their hostnames; the client certificate and private key
+identify RELATE to the agents. Mutual TLS is the default: configure each agent to
+trust a dedicated client CA and restrict network access to trusted clients.
+Protect private keys and never include them in runner images or requests.
+``RELATE_GRADING_IMAGE`` selects the default runner image. Code pages may override
+it with ``docker_image``; images must implement the stdio protocol below.
+``RELATE_GRADING_ALLOWED_IMAGES`` is the centralized image allowlist in Django:
+configure a list or tuple of nonempty, case-sensitive ``fnmatch`` patterns.
+Both the default and page overrides must match at least one pattern; an empty
+or unset allowlist denies all images, even cached images. The frontend checks
+this policy before contacting agents, including discovery and image preparation
+as part of grading. Invalid settings or denied images produce a grading
+configuration error without sending a request.
 
-Add to kernel command line, if needed::
+Prefer exact immutable digest references as above. To trust an entire namespace,
+use a pattern such as ``registry.example.edu/relate/graders/*``; ``*`` matches
+across slashes, ``?`` matches one character, and ``[abc]`` matches a character
+class. Patterns match the entire reference without normalization. Broad patterns
+trust all matching images and tags; ``[\"*\"]`` allows every reference and is not
+recommended. Digest pinning is recommended, not required: agents trust the
+frontend's image selection and validate only reference syntax, with no separate
+image allowlist or digest requirement. Protect access to agents accordingly.
+Prepare images before enabling course content to avoid cold pulls on the
+latency-sensitive submission path; direct administrative preparation requests
+to agents are trusted operations, not checked by Django's allowlist.
 
-    [...] cgroup_enable=memory swapaccount=1
+For local testing without certificates, explicitly enable the loopback-only
+exception on both sides. In the agent's JSON configuration, set
+``"insecure_localhost": true`` and ``"host": "127.0.0.1"``; omit its three TLS
+certificate/key fields. In :file:`local_settings.py`, use::
 
-Change docker config to disallow IP forwarding::
+    RELATE_GRADING_INSECURE_LOCALHOST = True
+    RELATE_GRADING_AGENTS = ["http://localhost:9443"]
 
-    --ip-forward=false
+Only the exact HTTP hosts ``localhost``, ``127.0.0.1``, and ``[::1]`` are accepted.
+``localhost`` is pinned to ``127.0.0.1`` without DNS. Remote/wildcard binds and
+other HTTP destinations are rejected. Client TLS settings may be omitted only
+when all configured agents use local HTTP; HTTPS always requires certificates.
+This exposes an unauthenticated agent to local users: never expose it through a
+public proxy, tunnel, or port forward. The exception is disabled by default.
 
-in :file:`/etc/default/docker.io`.
+Scheduling uses short-lived process-local health/load hints and atomic admission
+on each agent. Agent-local SQLite stores bounded execution results, deduplication
+records, and image-cache metadata. No frontend database migrations or durable
+job queue are required. Grading remains synchronous: a frontend process failure
+can interrupt delivery of feedback; this is not durable asynchronous grading.
 
-If you need more scalable code execution, consider Docker Swarm.
+Agents also maintain one single-use pre-started container by default. Set the
+agent's ``warm_image`` to an allowed digest-pinned reference to warm it at startup;
+otherwise the reserve follows recently requested/prepared images, or a cached
+image after restart. Images must implement ``runcode --stdio-ready`` and its
+readiness handshake (see the agent guide). A matching request consumes the
+reserve exactly once and immediately triggers replenishment; mismatched images
+or a temporarily empty reserve use cold execution. Budget host resources for
+``capacity + 1`` containers. The reserve is best-effort, not a guarantee against
+cold starts during bursts or image/preparation failures. Set ``warm_enabled`` to
+``false`` to disable it.
+
+Optional client settings (all times in seconds) are:
+
+* ``RELATE_GRADING_ADMISSION_TIMEOUT`` (15): total time to find capacity.
+* ``RELATE_GRADING_HTTP_TIMEOUT`` (5): bound for each non-status HTTP request.
+* ``RELATE_GRADING_STATUS_TIMEOUT`` (1) and
+  ``RELATE_GRADING_STATUS_CACHE_SECONDS`` (2): status request bound and cache age.
+* ``RELATE_GRADING_POLL_INTERVAL`` (0.25): delay between admission/result polls.
+* ``RELATE_GRADING_PREPARATION_TIMEOUT`` (60): separate image preparation budget;
+  it never enlarges the code question's execution timeout. Zero is cache-only.
+  This must not exceed the agents' configured ``pull_timeout``.
+* ``RELATE_GRADING_CLEANUP_TIMEOUT`` (30): additional result-wait budget for cleanup.
+* ``RELATE_GRADING_MAX_RESULT_BYTES`` (16777216): maximum HTTP response size in bytes.
+
+Migration from Docker-backed grading
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Replace the old ``RELATE_DOCKER_*`` settings with the settings above and remove
+Django's Docker socket access/group membership. Configure and start agents before
+switching the web and worker processes. Docker Swarm and the old HTTP runner
+port are no longer used.
+
+Rebuild custom runner images for the new single-shot stdio contract: ``runcode
+--stdio`` reads one JSON ``RunRequest`` from stdin, writes one JSON
+``RunResponse`` to stdout, and exits. Keep diagnostics off protocol stdout.
+Legacy images that start an HTTP server are incompatible; deploy new images and
+update the agent allowlist and image references together. Consult the agent
+guide above for the full container contract and mTLS deployment instructions.
 
 Long-term maintenance
 ---------------------
