@@ -407,7 +407,7 @@ class SingleCourseQuizPageGradeInterfaceTest(
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(mock_get_feedback.call_count, 1)
 
-    def test_viewing_prev_grade_shows_inert_grading_form(self):
+    def test_viewing_prev_grade_shows_readonly_grading_form(self):
         self.submit_page_human_grading_by_page_id_and_test(
             self.page_id,
             grade_data={"grade_points": "4", "released": "on"},
@@ -418,7 +418,10 @@ class SingleCourseQuizPageGradeInterfaceTest(
         with self.temporarily_switch_to_user(self.instructor_participation.user):
             response = self.client.get(url)
             grade_id = response.context["shown_grade"].pk
-            self.assertNotContains(response, "<fieldset disabled inert>")
+            self.assertNotContains(response, "<fieldset disabled>")
+            self.assertNotIn(
+                "disabled",
+                response.context["grading_form"]["feedback_text"].field.widget.attrs)
             self.assertContains(response, "$(document).ready(addGradeUI);")
 
         self.submit_page_human_grading_by_page_id_and_test(
@@ -431,7 +434,10 @@ class SingleCourseQuizPageGradeInterfaceTest(
             response = self.client.get(f"{url}?grade_id={grade_id}")
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "<fieldset disabled inert>")
+        self.assertContains(response, "<fieldset disabled>")
+        self.assertNotContains(response, "<fieldset disabled inert>")
+        self.assertTrue(
+            response.context["grading_form"]["feedback_text"].field.widget.attrs["disabled"])
         self.assertIn("Historical feedback", response.context["grading_form_html"])
         self.assertNotIn("Current feedback", response.context["grading_form_html"])
         self.assertEqual(
