@@ -27,7 +27,7 @@ dependencies = [
     "dulwich>=1.2.5",
     "paramiko>=3.5.1",
     "slixmpp>=1.8.3,<2",
-    "docker>=7.1.0,<8",
+
     "pygments>=2.6.1,<3",
     "unicodecsv>=0.14.1,<0.15",
     "pysaml2>=7.5.2,<8",
@@ -154,6 +154,8 @@ include = [
     "course",
     "accounts",
     "relate",
+    "grading-run-agent",
+    "docker-image-run-py",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -161,7 +163,13 @@ include = [
     "course",
     "accounts",
     "relate",
+    "grading-run-agent/relate_grading_protocol",
 ]
+# Installs relate_grading_protocol as a top-level package. Unlike force-include,
+# this does not copy a snapshot into editable installs, which would shadow the
+# source tree that dev-mode-dirs puts on the path.
+sources = {"grading-run-agent" = ""}
+dev-mode-dirs = [".", "grading-run-agent"]
 
 [tool.ruff]
 preview = true
@@ -316,6 +324,7 @@ extend-exclude = [
 ]
 
 [tool.basedpyright]
+extraPaths = ["grading-run-agent"]
 reportImplicitStringConcatenation = "none"
 reportUnnecessaryIsInstance = "none"
 reportUnusedCallResult = "none"
@@ -359,7 +368,7 @@ include = [
 
 [[tool.basedpyright.executionEnvironments]]
 root = "tests"
-extraPaths = ["."]
+extraPaths = [".", "grading-run-agent"]
 
 reportAny = "none"
 reportArgumentType = "hint"

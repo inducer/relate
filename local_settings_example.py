@@ -410,36 +410,61 @@ RELATE_SHOW_EDITOR_FORM = True
 
 # }}}
 
-# {{{ docker
+# {{{ grading agents
 
-# A string containing the image ID of the docker image to be used to run
-# student Python code. Docker should download the image on first run.
-RELATE_DOCKER_RUNPY_IMAGE = "inducer/relate-runcode-python-amd64"
+# Standalone rootless grading agents; Django never connects to Docker/Podman.
+# HTTPS origins (no credentials, path prefixes, query strings or fragments).
+RELATE_GRADING_AGENTS = ["https://grader.example.edu:9443"]
+# Testing only: permit HTTP on exact localhost, 127.0.0.1 or [::1] origins.
+# Also set insecure_localhost=true on the agent; localhost is pinned to 127.0.0.1.
+# RELATE_GRADING_AGENTS = ["http://localhost:9443"]
+RELATE_GRADING_INSECURE_LOCALHOST = False
+# All three PEM files are required for HTTPS, even when mixed with local HTTP.
+# They may be omitted for an all-HTTP localhost test setup. Never proxy/forward
+# the unauthenticated local agent to other users or hosts.
+# Server certificates and hostnames are verified.
+RELATE_GRADING_CA_CERT = "/etc/relate/grading/ca.pem"
+RELATE_GRADING_CLIENT_CERT = "/etc/relate/grading/client.pem"
+RELATE_GRADING_CLIENT_KEY = "/etc/relate/grading/client-key.pem"
 
-# A URL pointing to the Docker command interface which RELATE should use
-# to spawn containers for student code.
-RELATE_DOCKER_URL = "unix://var/run/docker.sock"
-# for podman
-# RELATE_DOCKER_URL = f"unix://run/user/{os.getuid()}/podman/podman.sock"
+# Required unless a question supplies docker_image; there is no default image.
+# Replace this illustrative reference with a real image and its registry digest.
+# Both this default and page docker_image overrides must match the centralized
+# RELATE_GRADING_ALLOWED_IMAGES policy below; agents trust frontend selection.
+# Images run /opt/runcode/runcode with no arguments, not the legacy HTTP runner.
+# After imports, always emit and flush exact ASCII RELATE-RUNCODE-READY\n on
+# stdout before reading one JSON request from stdin through EOF, then write
+# exactly one JSON response to stdout and exit. No other protocol stdout is allowed.
+RELATE_GRADING_IMAGE = (
+    # "registry.example.edu/relate/graders/python@sha256:"
+    # "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    "docker.io/inducer/relate-runcode-v2-python-amd64:latest"
+)
 
-RELATE_DOCKER_TLS_CONFIG = None
+# Case-sensitive fnmatch patterns; empty or unset denies ALL images, even cached
+# ones. Prefer exact digest references. A namespace wildcard such as
+# "registry.example.edu/relate/graders/*" trusts every matching image and tag.
+RELATE_GRADING_ALLOWED_IMAGES = [RELATE_GRADING_IMAGE]
 
-# Example setup for targeting remote Docker instances
-# with TLS authentication:
-
-# RELATE_DOCKER_URL = "https://relate.cs.illinois.edu:2375"
-#
-# import os.path
-# pki_base_dir = os.path.dirname(__file__)
-#
-# import docker.tls
-# RELATE_DOCKER_TLS_CONFIG = docker.tls.TLSConfig(
-#     client_cert=(
-#         os.path.join(pki_base_dir, "client-cert.pem"),
-#         os.path.join(pki_base_dir, "client-key.pem"),
-#         ),
-#     ca_cert=os.path.join(pki_base_dir, "ca.pem"),
-#     verify=True)
+# Seconds; admission is separate from the accepted attempt's deadline.
+RELATE_GRADING_ADMISSION_TIMEOUT = 15
+# One request timer covers TCP/TLS, headers and body. Stdlib DNS resolution
+# cannot be cancelled and may exceed this bound; use a reliable local resolver
+# with bounded DNS timeouts. The client does not spawn DNS/probe worker threads.
+RELATE_GRADING_HTTP_TIMEOUT = 5
+# Caps a probe and the shared discovery pass; at least half of the remaining
+# admission window is reserved for POST, rather than probing every agent first.
+RELATE_GRADING_STATUS_TIMEOUT = 1
+RELATE_GRADING_STATUS_CACHE_SECONDS = 2
+RELATE_GRADING_POLL_INTERVAL = 0.25
+# Separate preparation allowance, at most the agent's pull_timeout; zero means
+# cache-only (no waiting for pulls). Execution gets the question's full timeout,
+# at most the agent's max_timeout, without unused preparation time added to it.
+# Polling allows both phases plus cleanup slack; match the agent's CLI bounds.
+RELATE_GRADING_PREPARATION_TIMEOUT = 60
+RELATE_GRADING_CLEANUP_TIMEOUT = 30
+# Bounds the entire result envelope (including figures); match agent output limits.
+RELATE_GRADING_MAX_RESULT_BYTES = 16 * 1024 * 1024
 
 # }}}
 

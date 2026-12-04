@@ -25,11 +25,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 """
 
+import contextlib
 import io
-import socketserver
+import os
 import sys
-from traceback import print_exc
 from typing import TYPE_CHECKING
+
+from typing_extensions import override
 
 
 if TYPE_CHECKING:
@@ -40,134 +42,84 @@ else:
     except ImportError:
         # Load the backend standalone, just as in the Docker image. Importing
         # course.page would also load Django code without Django being initialized.
-        import os
         sys.path.insert(0, os.path.abspath(
             os.path.join(os.path.dirname(__file__), os.pardir, "course", "page")))
         from code_run_backend import RunRequest, package_exception, run_code
 
-from http.server import BaseHTTPRequestHandler
 
-
-PORT = 9941
 OUTPUT_LENGTH_LIMIT = 16*1024
-
-TEST_COUNT = 0
-
-
-def truncate_if_long(s: str):
-    if len(s) > OUTPUT_LENGTH_LIMIT:
-        s = (s[:OUTPUT_LENGTH_LIMIT//2]
-                + "\n[... TOO MUCH OUTPUT, SKIPPING ...]\n"
-                + s[-OUTPUT_LENGTH_LIMIT//2:])
-    return s
+REQUEST_LENGTH_LIMIT = 16*1024*1024
 
 
-class RunRequestHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        print("GET RECEIVED", file=sys.stderr)
-        if self.path != "/ping":
-            raise RuntimeError("unrecognized path in GET")
+class BoundedOutput(io.TextIOBase):
+    """Retain the beginning and end without buffering unbounded student output."""
 
-        self.send_response(200)
-        self.send_header("Content-type", "text/plain")
-        self.end_headers()
+    def __init__(self):
+        super().__init__()
+        self.first: str = ""
+        self.last: str = ""
+        self.count: int = 0
 
-        self.wfile.write(b"OK")
-        print("PING RESPONSE DONE", file=sys.stderr)
+    @override
+    def writable(self):
+        return True
 
-    def do_POST(self):
-        global TEST_COUNT
-        TEST_COUNT += 1  # pyright: ignore[reportConstantRedefinition]
+    @override
+    def write(self, text: str):
+        length = len(text)
+        self.count += length
+        half = OUTPUT_LENGTH_LIMIT//2
+        remaining = half - len(self.first)
+        if remaining > 0:
+            self.first += text[:remaining]
+            text = text[remaining:]
+        self.last = (self.last + text[-half:])[-half:]
+        return length
 
-        prev_stdout = sys.stdout
-        prev_stderr = sys.stderr
-
-        try:
-            print("POST RECEIVED", file=prev_stderr)
-            if self.path != "/run-python":
-                raise RuntimeError("unrecognized path in POST")
-
-            clength = int(self.headers["content-length"])
-            recv_data = self.rfile.read(clength)
-
-            print("RUNPY RECEIVED %d bytes" % len(recv_data),
-                    file=prev_stderr)
-            run_req = RunRequest.model_validate_json(recv_data)
-
-            # recv_data contains test_code, which may be sensitive.
-            # Prevent access to this via the frame.
-            del recv_data
-
-            print("REQUEST: %r" % run_req, file=prev_stderr)
-
-            stdout = io.StringIO()
-            stderr = io.StringIO()
-
-            sys.stdin = None
-            sys.stdout = stdout
-            sys.stderr = stderr
-
-            response = run_code(run_req)
-
-            response.stdout = truncate_if_long(stdout.getvalue())
-            response.stderr = truncate_if_long(stderr.getvalue())
-
-            print("REQUEST SERVICED: %r" % response, file=prev_stderr)
-
-            json_result = response.model_dump_json().encode("utf-8")
-
-            self.send_response(200)
-            self.send_header("Content-type", "application/json")
-            self.end_headers()
-
-            print("WRITING RESPONSE", file=prev_stderr)
-            self.wfile.write(json_result)
-            print("WROTE RESPONSE", file=prev_stderr)
-        except Exception:
-            print("ERROR RESPONSE", file=prev_stderr)
-            print_exc(file=prev_stderr)
-            response = package_exception("uncaught_error")
-            json_result = response.model_dump_json().encode("utf-8")
-
-            self.send_response(500)
-            self.send_header("Content-type", "application/json")
-            self.end_headers()
-
-            self.wfile.write(json_result)
-        finally:
-            sys.stdout = prev_stdout
-            sys.stderr = prev_stderr
+    def getvalue(self):
+        if self.count <= OUTPUT_LENGTH_LIMIT:
+            return self.first + self.last
+        return self.first + "\n[... TOO MUCH OUTPUT, SKIPPING ...]\n" + self.last
 
 
 def main():
-    from argparse import ArgumentParser
+    if sys.argv[1:]:
+        raise SystemExit("usage: runcode")
 
-    parser = ArgumentParser()
-    parser.add_argument("-1", dest="serve_single_test", action="store_true")
-    parser.add_argument("--port", type=int, default=PORT)
-    args = parser.parse_args()
+    # Keep incidental native writes to fd 1 out of the protocol. This is not
+    # an integrity boundary against Python introspection in the grading process.
+    protocol_fd = os.dup(sys.stdout.fileno())
+    with open(os.devnull, "wb") as null:
+        os.dup2(null.fileno(), sys.stdout.fileno())
+    protocol = os.fdopen(protocol_fd, "w", encoding="utf-8")
+    protocol.write("RELATE-RUNCODE-READY\n")
+    protocol.flush()
+    raw = sys.stdin.buffer.read(REQUEST_LENGTH_LIMIT + 1)
+    stdout = BoundedOutput()
+    stderr = BoundedOutput()
+    try:
+        if len(raw) > REQUEST_LENGTH_LIMIT:
+            raise ValueError("Grading request exceeds size limit")
+        request = RunRequest.model_validate_json(raw)
+        del raw
+        # Do not expose the protocol input stream to submitted code.
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            previous_stdin = sys.stdin
+            try:
+                sys.stdin = None
+                response = run_code(request)
+            finally:
+                sys.stdin = previous_stdin
+        response.stdout = stdout.getvalue()
+        response.stderr = stderr.getvalue()
+    except Exception:
+        response = package_exception("uncaught_error")
 
-    server = socketserver.TCPServer(("", args.port), RunRequestHandler)
-    print("STARTING, LISTENING ON %d" % server.server_address[1], file=sys.stderr)
-    if args.port == 0:
-        # Let the test harness discover the OS-assigned port after binding.
-        print(server.server_address[1], flush=True)
-
-    serve_single_test = args.serve_single_test
-
-    while True:
-        server.handle_request()
-        print("SERVED REQUEST", file=sys.stderr)
-        if TEST_COUNT > 0 and serve_single_test:
-            break
-
-    server.server_close()
-    print("FINISHED server_close()", file=sys.stderr)
-
-    print("EXITING", file=sys.stderr)
+    with protocol:
+        protocol.write(response.model_dump_json())
+        protocol.write("\n")
+        protocol.flush()
 
 
 if __name__ == "__main__":
     main()
-
-# vim: foldmethod=marker
