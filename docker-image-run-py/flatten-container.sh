@@ -5,8 +5,5 @@ if test "$1" = ""; then
   exit 1
 fi
 CONTAINER=$(docker create "$1")
-docker export "$CONTAINER" | \
-  docker import \
-    -c "EXPOSE 9941" \
-    -
+docker export "$CONTAINER" | docker import -
 docker rm -f $CONTAINER

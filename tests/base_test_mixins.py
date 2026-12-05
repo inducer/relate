@@ -35,7 +35,6 @@ from functools import partial
 from types import MethodType
 from typing import TYPE_CHECKING
 
-import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
@@ -2545,73 +2544,50 @@ class MockAddMessageMixing:
 # {{{ SubprocessRunpyContainerMixin
 
 class SubprocessRunpyContainerMixin:
+    """Run trusted code-question tests in single-shot local subprocesses.
+
+    This bypasses the grading agent, not a security boundary: never use it to
+    execute untrusted submissions outside the test suite.
     """
-    This mixin is used to fake a runpy container, only needed when
-    the TestCase include test(s) for code questions
-    """
-
-    def __init_subclass__(cls, **kwargs: object) -> None:
-        super().__init_subclass__(**kwargs)
-        # All subclasses must not run concurrently in multiple pytest-xdist
-        # workers to avoid conflicts on the fixed port used by the faked
-        # runpy container. When running under xdist, only the first worker
-        # ("gw0") will execute these tests; other workers skip them.
-        worker = os.environ.get("PYTEST_XDIST_WORKER")
-        if worker is not None and worker != "gw0":
-            pytest.mark.skip(
-                reason=(
-                    "SubprocessRunpyContainerMixin tests are restricted to a "
-                    "single pytest-xdist worker to avoid port conflicts."
-                )
-            )(cls)
-
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-
-        python_executable = os.getenv("PY_EXE")
-
-        if not python_executable:
-            python_executable = sys.executable
-
-        import subprocess
-        args = [python_executable,
-                os.path.abspath(
-                    os.path.join(
-                        os.path.dirname(__file__), os.pardir,
-                        "docker-image-run-py", "runcode")),
-                ]
-        cls.faked_container_process = subprocess.Popen(
-            args,
-            # stdout=subprocess.DEVNULL,
-
-            # because runpy prints to stderr
-            # stderr=subprocess.DEVNULL
-        )
 
     def setUp(self):
         super().setUp()
-        self.faked_container_patch = mock.patch(
-            "course.page.code.SPAWN_CONTAINERS", False)
-        self.faked_container_patch.start()
-        self.addCleanup(self.faked_container_patch.stop)
 
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
+        import subprocess
 
-        from course.page.code import SPAWN_CONTAINERS
+        from course.page.code_run_backend import RunRequest, RunResponse
 
-        # Make sure SPAWN_CONTAINERS is reset to True
-        assert SPAWN_CONTAINERS
-        if sys.platform.startswith("win"):
-            # Without these lines, tests on Appveyor hanged when all tests
-            # finished.
-            # However, On nix platforms, these lines resulted in test
-            # failure when there were more than one TestCases which were using
-            # this mixin. So we don't kill the subprocess, and it won't bring
-            # bad side effects to remainder tests.
-            cls.faked_container_process.kill()
+        def request_run(
+            run_req: RunRequest, run_timeout: float, image: str | None = None
+        ) -> RunResponse:
+            del image
+            args = [
+                os.getenv("PY_EXE") or sys.executable,
+                os.path.abspath(os.path.join(
+                    os.path.dirname(__file__), os.pardir,
+                    "docker-image-run-py", "runcode")),
+                "--stdio",
+            ]
+            try:
+                completed = subprocess.run(
+                    args,
+                    input=run_req.model_dump_json(),
+                    capture_output=True,
+                    text=True,
+                    timeout=run_timeout,
+                    check=True,
+                )
+            except subprocess.TimeoutExpired:
+                return RunResponse(result="timeout")
+            except subprocess.CalledProcessError as exc:
+                raise RuntimeError(
+                    f"Local grading subprocess failed: {exc.stderr}"
+                ) from exc
+            return RunResponse.model_validate_json(completed.stdout)
+
+        patch = mock.patch("relate.grading_client.request_run", side_effect=request_run)
+        patch.start()
+        self.addCleanup(patch.stop)
 
 # }}}
 
