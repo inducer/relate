@@ -31,6 +31,7 @@ from time import sleep as _sleep
 from typing import (
     TYPE_CHECKING,
     Any,
+    Generic,
     ParamSpec,
     TypeVar,
 )
@@ -47,7 +48,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
     from pathlib import Path
 
-    from django.contrib.auth.models import AbstractUser, AnonymousUser
+    from django.contrib.auth.base_user import AbstractBaseUser
+    from django.contrib.auth.models import AnonymousUser
+    from django.db.models import Model
+    from django_stubs_ext import StrPromise
 
     from accounts.models import User
 
@@ -55,6 +59,7 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 ResultT = TypeVar("ResultT")
 P = ParamSpec("P")
+ModelT = TypeVar("ModelT", bound="Model")
 
 
 class RelateHttpRequest(HttpRequest, ABC):
@@ -70,7 +75,7 @@ class RelateHttpRequest(HttpRequest, ABC):
     relate_impersonate_original_user: User
 
 
-def is_authed(user: AbstractUser | AnonymousUser | User) -> TypeIs[User]:
+def is_authed(user: AbstractBaseUser | AnonymousUser) -> TypeIs[User]:
     return user.is_authenticated
 
 
@@ -80,8 +85,8 @@ def not_none(obj: T | None) -> T:
     return obj
 
 
-def string_concat(*strings: Any) -> str:
-    return format_lazy("{}" * len(strings), *strings)  # type: ignore[return-value]
+def string_concat(*strings: Any) -> StrPromise:
+    return format_lazy("{}" * len(strings), *strings)
 
 
 class StyledFormBase(forms.Form):
@@ -109,7 +114,15 @@ class StyledForm(StyledFormBase):
         self.helper.field_class = "col-lg-8"
 
 
-class StyledModelForm(forms.ModelForm):
+# CLI tools import this module without loading settings' django-stubs monkeypatch.
+if TYPE_CHECKING:
+    _ModelFormBase = forms.ModelForm
+else:
+    class _ModelFormBase(forms.ModelForm, Generic[ModelT]):
+        pass
+
+
+class StyledModelForm(_ModelFormBase[ModelT]):
     def __init__(self, *args, **kwargs) -> None:
 
         from crispy_forms.helper import FormHelper

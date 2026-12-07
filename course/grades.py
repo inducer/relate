@@ -1767,7 +1767,7 @@ def download_all_submissions(pctx: CoursePageContext, flow_id: str):
 
 # {{{ edit_grading_opportunity
 
-class EditGradingOpportunityForm(StyledModelForm):
+class EditGradingOpportunityForm(StyledModelForm[GradingOpportunity]):
     def __init__(self, add_new: bool, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
 

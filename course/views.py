@@ -50,6 +50,7 @@ from django.utils.translation import (
 )
 from django.views.decorators.cache import cache_control
 from django_select2.forms import Select2Widget
+from typing_extensions import override
 
 from course.auth import get_pre_impersonation_user
 from course.constants import (
@@ -99,6 +100,10 @@ from relate.utils import (
 # {{{ for mypy
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from django_stubs_ext import StrOrPromise
+
     from accounts.models import User
     from course.content import FlowDesc
     from course.repo import Repo, RevisionID_ish
@@ -740,8 +745,9 @@ def test_flow(pctx: CoursePageContext):
 
 # {{{ flow access exceptions
 
-class ParticipationChoiceField(forms.ModelChoiceField):
-    def label_from_instance(self, obj):
+class ParticipationChoiceField(forms.ModelChoiceField[Participation]):
+    @override
+    def label_from_instance(self, obj: Participation) -> str:
         user = obj.user
         return (
                 f"{user.email} - {user.get_full_name()}")
@@ -821,8 +827,8 @@ def strify_session_for_exception(session: FlowSession) -> str:
 class CreateSessionForm(StyledForm):
     def __init__(
             self,
-            session_tag_choices: list[tuple[str, str]],
-            default_tag: str | None,
+            session_tag_choices: Sequence[tuple[StrOrPromise, StrOrPromise]],
+            default_tag: StrOrPromise | None,
             create_session_is_override: bool,
             *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -1413,7 +1419,7 @@ def monitor_task(request: http.HttpRequest, task_id: str) -> http.HttpResponse:
 
 # {{{ edit course
 
-class EditCourseForm(StyledModelForm):
+class EditCourseForm(StyledModelForm[Course]):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["identifier"].disabled = True

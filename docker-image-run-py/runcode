@@ -38,23 +38,12 @@ else:
     try:
         from code_run_backend import RunRequest, package_exception, run_code
     except ImportError:
-        try:
-            # When faking a container for unittest
-            from course.page.code_run_backend import (
-                RunRequest,
-                package_exception,
-                run_code,
-            )
-        except ImportError:
-            # When debugging, i.e., run "python runpy" command line
-            import os
-            sys.path.insert(0, os.path.abspath(
-                os.path.join(os.path.dirname(__file__), os.pardir)))
-            from course.page.code_run_backend import (
-                RunRequest,
-                package_exception,
-                run_code,
-            )
+        # Load the backend standalone, just as in the Docker image. Importing
+        # course.page would also load Django code without Django being initialized.
+        import os
+        sys.path.insert(0, os.path.abspath(
+            os.path.join(os.path.dirname(__file__), os.pardir, "course", "page")))
+        from code_run_backend import RunRequest, package_exception, run_code
 
 from http.server import BaseHTTPRequestHandler
 
@@ -151,10 +140,20 @@ class RunRequestHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    print("STARTING, LISTENING ON %d" % PORT, file=sys.stderr)
-    server = socketserver.TCPServer(("", PORT), RunRequestHandler)
+    from argparse import ArgumentParser
 
-    serve_single_test = len(sys.argv) > 1 and sys.argv[1] == "-1"
+    parser = ArgumentParser()
+    parser.add_argument("-1", dest="serve_single_test", action="store_true")
+    parser.add_argument("--port", type=int, default=PORT)
+    args = parser.parse_args()
+
+    server = socketserver.TCPServer(("", args.port), RunRequestHandler)
+    print("STARTING, LISTENING ON %d" % server.server_address[1], file=sys.stderr)
+    if args.port == 0:
+        # Let the test harness discover the OS-assigned port after binding.
+        print(server.server_address[1], flush=True)
+
+    serve_single_test = args.serve_single_test
 
     while True:
         server.handle_request()

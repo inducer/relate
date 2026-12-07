@@ -69,6 +69,7 @@ from course.validation import (
 from relate.utils import (
     StyledFormBase,
     StyledVerticalForm,
+    is_authed,
     string_concat,
 )
 
@@ -1117,7 +1118,7 @@ class HumanTextFeedbackForm(StyledVerticalForm):
 
         super().clean()
 
-    def cleaned_percent(self):
+    def cleaned_percent(self) -> float | None:
         if self.point_value is None:
             return self.cleaned_data["grade_percent"]
         else:
@@ -1288,7 +1289,7 @@ class PageBaseWithHumanTextFeedback(PageBase, ABC):
                 from course.utils import will_use_masked_profile_for_email
                 from relate.utils import render_email_template
 
-                assert request.user.is_authenticated
+                assert is_authed(request.user)
                 assert page_context.flow_session.participation is not None
 
                 staff_email = [page_context.course.notify_email, request.user.email]
@@ -1331,7 +1332,7 @@ class PageBaseWithHumanTextFeedback(PageBase, ABC):
                 from course.utils import will_use_masked_profile_for_email
                 from relate.utils import render_email_template
 
-                assert request.user.is_authenticated
+                assert is_authed(request.user)
                 assert page_context.flow_session.user is not None
 
                 staff_email = [page_context.course.notify_email, request.user.email]
