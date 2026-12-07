@@ -92,7 +92,7 @@ def test_persist_grade_transaction_scope_and_retries(
 
     with mock.patch("course.grade_storage.update_bulk_feedback",
                     side_effect=store_feedback), \
-            mock.patch("time.sleep"), \
+            mock.patch("relate.utils._sleep"), \
             mock.patch("course.grading.get_session_grading_mode"), \
             mock.patch("course.flow.grade_flow_session",
                        side_effect=recompute_session):
