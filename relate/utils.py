@@ -27,6 +27,7 @@ THE SOFTWARE.
 import datetime
 from abc import ABC
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from time import sleep as _sleep
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -277,8 +278,7 @@ def _retry_transaction(
                 raise
 
         from random import uniform
-        from time import sleep
-        sleep(uniform(0.05, 0.2))
+        _sleep(uniform(0.05, 0.2))
 
 
 class retry_transaction_decorator:  # ruff:ignore[invalid-class-name]
