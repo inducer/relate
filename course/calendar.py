@@ -37,6 +37,7 @@ from django.core.exceptions import (
 )
 from django.db import transaction
 from django.utils.translation import get_language, gettext_lazy as _, pgettext_lazy
+from pytools import not_none
 
 from course.constants import ParticipationPermission as PPerm
 from course.content import CalendarDesc, calendar_ta, get_model_from_repo
@@ -245,7 +246,9 @@ class RenumberEventsForm(StyledForm):
         renumberable_event_kinds = set(Event.objects.filter(
             course__identifier=self.course_identifier,
             ordinal__isnull=False).values_list("kind", flat=True))
-        self.fields["kind"].choices = tuple(
+        kind_field = self.fields["kind"]
+        assert isinstance(kind_field, forms.ChoiceField)
+        kind_field.choices = tuple(
             (kind, kind) for kind in renumberable_event_kinds)
 
         self.helper.add_input(
@@ -337,7 +340,7 @@ def _fullcalendar_lang_code() -> str:
     Return the fallback lang name for js files.
     """
 
-    lang_name = get_language()
+    lang_name = not_none(get_language())
     known_fallback_mapping = {
         "zh-hans": "zh-cn",
         "zh-hant": "zh-tw"}

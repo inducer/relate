@@ -113,6 +113,8 @@ from course.validation import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
 
+    from markdown import Markdown
+
     from course.models import Course, Participation
     from course.repo import Repo
 
@@ -1376,7 +1378,11 @@ class PreserveFragment:
 
 
 class LinkFixerTreeprocessor(Treeprocessor):
-    def __init__(self, md, course, commit_sha, reverse_func):
+    def __init__(self,
+                 md: Markdown,
+                 course: Course | None,
+                 commit_sha: RevisionID_ish,
+                 reverse_func: Callable[..., str] | None) -> None:
         Treeprocessor.__init__(self)
         self.md = md
         self.course = course
@@ -1399,6 +1405,7 @@ class LinkFixerTreeprocessor(Treeprocessor):
             else:
                 new_args.append(arg)
 
+        assert self.reverse_func is not None
         result = self.reverse_func(viewname, args=new_args)
 
         if frag is not None:

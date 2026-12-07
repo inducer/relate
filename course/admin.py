@@ -81,7 +81,7 @@ def _filter_courses_for_user(
             participations__roles__permissions__permission=PPerm.use_admin_interface)
 
 
-CourseLinked: TypeAlias = "Participation | Facility"
+CourseLinked: TypeAlias = "Participation | ParticipationTag | Facility"
 CourseLinkedT = TypeVar("CourseLinkedT", bound=CourseLinked)
 
 
@@ -140,7 +140,7 @@ class UnsafePasswordInput(forms.TextInput):
     input_type = "password"
 
 
-class CourseAdminForm(forms.ModelForm):
+class CourseAdminForm(forms.ModelForm[Course]):
     class Meta:
         model = Course
         widgets = {
@@ -199,6 +199,7 @@ class CourseAdmin(admin.ModelAdmin[Course]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_courses_for_user(qs, request.user)
 
@@ -239,13 +240,15 @@ class EventAdmin(admin.ModelAdmin[Event]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_course_linked_obj_for_user(qs, request.user)
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "course":
+            assert is_authed(request.user)
             kwargs["queryset"] = _filter_courses_for_user(
-                    Course.objects, request.user)
+                    Course.objects.all(), request.user)
         return super().formfield_for_foreignkey(
                 db_field, request, **kwargs)
 
@@ -264,13 +267,15 @@ class ParticipationTagAdmin(admin.ModelAdmin[ParticipationTag]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_course_linked_obj_for_user(qs, request.user)
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "course":
+            assert is_authed(request.user)
             kwargs["queryset"] = _filter_courses_for_user(
-                    Course.objects, request.user)
+                    Course.objects.all(), request.user)
         return super().formfield_for_foreignkey(
                 db_field, request, **kwargs)
 
@@ -282,7 +287,7 @@ class ParticipationTagAdmin(admin.ModelAdmin[ParticipationTag]):
 # {{{ participations
 
 class ParticipationRolePermissionInline(
-                admin.TabularInline[ParticipationRolePermission]):  # type: ignore[type-arg]
+                admin.TabularInline[ParticipationRolePermission, ParticipationRole]):
     model = ParticipationRolePermission
     extra = 3
 
@@ -295,18 +300,20 @@ class ParticipationRoleAdmin(admin.ModelAdmin[ParticipationRole]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         if request.user.is_superuser:
             return qs
         return _filter_course_linked_obj_for_user(qs, request.user)
 
 
-class ParticipationPermissionInline(admin.TabularInline[ParticipationPermission]):  # type: ignore[type-arg]
+class ParticipationPermissionInline(
+        admin.TabularInline[ParticipationPermission, Participation]):
     model = ParticipationPermission
     extra = 3
 
 
-class ParticipationForm(forms.ModelForm):
+class ParticipationForm(forms.ModelForm[Participation]):
     class Meta:
         model = Participation
         exclude = ("role",)
@@ -375,7 +382,8 @@ class ParticipationAdmin(admin.ModelAdmin[Participation]):
             )
 
     def get_list_filter(self, request):
-        if request is not None and request.user.is_superuser:
+        if (request is not None
+                and is_authed(request.user) and request.user.is_superuser):
             return ("course",
                     "roles__name",
                     "status",
@@ -406,18 +414,21 @@ class ParticipationAdmin(admin.ModelAdmin[Participation]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_course_linked_obj_for_user(qs, request.user)
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "course":
+            assert is_authed(request.user)
             kwargs["queryset"] = _filter_courses_for_user(
-                    Course.objects, request.user)
+                    Course.objects.all(), request.user)
 
         # Fixme: This seems not to be not reachable
         if db_field.name == "tags":
+            assert is_authed(request.user)
             kwargs["queryset"] = _filter_course_linked_obj_for_user(
-                    ParticipationTag.objects, request.user)
+                    ParticipationTag.objects.all(), request.user)
         return super().formfield_for_foreignkey(
                 db_field, request, **kwargs)
 
@@ -460,8 +471,9 @@ class ParticipationPreapprovalAdmin(admin.ModelAdmin[ParticipationPreapproval]):
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "course":
+            assert is_authed(request.user)
             kwargs["queryset"] = _filter_courses_for_user(
-                    Course.objects, request.user)
+                    Course.objects.all(), request.user)
         return super().formfield_for_foreignkey(
                 db_field, request, **kwargs)
 
@@ -496,7 +508,7 @@ class InstantFlowRequestAdmin(admin.ModelAdmin[InstantFlowRequest]):
 
 # {{{ flow sessions
 
-class FlowPageDataInline(admin.TabularInline[FlowPageData]):  # type: ignore[type-arg]
+class FlowPageDataInline(admin.TabularInline[FlowPageData, FlowSession]):
     model = FlowPageData
     extra = 0
 
@@ -565,13 +577,15 @@ class FlowSessionAdmin(admin.ModelAdmin[FlowSession]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_course_linked_obj_for_user(qs, request.user)
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "course":
+            assert is_authed(request.user)
             kwargs["queryset"] = _filter_courses_for_user(
-                    Course.objects, request.user)
+                    Course.objects.all(), request.user)
         return super().formfield_for_foreignkey(
                 db_field, request, **kwargs)
 
@@ -582,7 +596,8 @@ class FlowSessionAdmin(admin.ModelAdmin[FlowSession]):
 
 # {{{ flow page visit
 
-class FlowPageVisitGradeInline(admin.TabularInline[FlowPageVisitGrade]):  # type: ignore[type-arg]
+class FlowPageVisitGradeInline(
+        admin.TabularInline[FlowPageVisitGrade, FlowPageVisit]):
     model = FlowPageVisitGrade
     extra = 0
 
@@ -734,6 +749,7 @@ class FlowPageVisitAdmin(admin.ModelAdmin[FlowPageVisit]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         if request.user.is_superuser:
             return qs
@@ -804,6 +820,7 @@ class FlowRuleExceptionAdmin(admin.ModelAdmin[FlowRuleException]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_participation_linked_obj_for_user(qs, request.user)
 
@@ -847,13 +864,15 @@ class GradingOpportunityAdmin(admin.ModelAdmin[GradingOpportunity]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_course_linked_obj_for_user(qs, request.user)
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "course":
+            assert is_authed(request.user)
             kwargs["queryset"] = _filter_courses_for_user(
-                    Course.objects, request.user)
+                    Course.objects.all(), request.user)
         return super().formfield_for_foreignkey(
                 db_field, request, **kwargs)
 
@@ -931,6 +950,7 @@ class GradeChangeAdmin(admin.ModelAdmin[GradeChange]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_participation_linked_obj_for_user(qs, request.user)
 
@@ -990,6 +1010,7 @@ class InstantMessageAdmin(admin.ModelAdmin[InstantMessage]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_participation_linked_obj_for_user(qs, request.user)
 
@@ -1026,13 +1047,15 @@ class ExamAdmin(admin.ModelAdmin[Exam]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_course_linked_obj_for_user(qs, request.user)
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "course":
+            assert is_authed(request.user)
             kwargs["queryset"] = _filter_courses_for_user(
-                    Course.objects, request.user)
+                    Course.objects.all(), request.user)
         return super().formfield_for_foreignkey(
                 db_field, request, **kwargs)
 
@@ -1080,6 +1103,7 @@ class ExamTicketAdmin(admin.ModelAdmin[ExamTicket]):
 
     @override
     def get_queryset(self, request):
+        assert is_authed(request.user)
         qs = super().get_queryset(request)
         return _filter_participation_linked_obj_for_user(qs, request.user)
 

@@ -89,6 +89,8 @@ if TYPE_CHECKING:
     from ipaddress import IPv4Address, IPv6Address
     from types import TracebackType
 
+    from django_stubs_ext import StrOrPromise
+
     from course.models import (
         Course,
         ExamTicket,
@@ -899,6 +901,7 @@ def repr_js(obj: Any) -> str:
 
 class CodeMirrorTextarea(forms.Textarea):
     @property
+    @override
     def media(self):
         return forms.Media(js=["bundle-codemirror.js"])
 
@@ -998,6 +1001,7 @@ def get_codemirror_widget(
 
 class ProseMirrorTextarea(forms.Textarea):
     @property
+    @override
     def media(self):
         return forms.Media(js=["bundle-prosemirror.js"])
 
@@ -1211,7 +1215,7 @@ def get_course_specific_language_choices() -> tuple[tuple[str, Any], ...]:
     all_options = ((settings.LANGUAGE_CODE, None), *tuple(settings.LANGUAGES))
     filtered_options_dict = OrderedDict(all_options)
 
-    def get_default_option() -> tuple[str, str]:
+    def get_default_option() -> tuple[str, StrOrPromise]:
         # For the default language used, if USE_I18N is True, display
         # "Disabled". Otherwise display its lang info.
         if not settings.USE_I18N:
@@ -1223,7 +1227,7 @@ def get_course_specific_language_choices() -> tuple[tuple[str, Any], ...]:
         return "", string_concat("{}: ".format(_("Default")), formatted_descr)
 
     def get_formatted_options(
-            lang_code: str, lang_descr: str | None) -> tuple[str, str]:
+            lang_code: str, lang_descr: str | None) -> tuple[str, StrOrPromise]:
         if lang_descr is None:
             lang_descr = OrderedDict(settings.LANGUAGES).get(lang_code)
             if lang_descr is None:

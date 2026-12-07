@@ -102,7 +102,7 @@ class GetFlowSessionContentTest(
                 token.id, self.default_token_hash_str))
         self.assertEqual(resp.status_code, 200)
 
-    def test_fail_flow_id_not_supplied(self):
+    def test_fail_flow_session_id_not_supplied(self):
         self.start_flow(self.flow_id)
         token = self.create_token()
 
@@ -111,7 +111,33 @@ class GetFlowSessionContentTest(
                 auto_add_default_flow_session_id=False),
             HTTP_AUTHORIZATION="Token %i_%s" % (
                 token.id, self.default_token_hash_str))
-        self.assertEqual(resp.status_code, 400)
+        self.assertContains(
+            resp, "must specify flow_session_id GET parameter", status_code=400)
+
+    def test_fail_flow_session_id_invalid(self):
+        token = self.create_token()
+
+        for session_id in ["", "not-an-integer", "1.5", "9" * 5000]:
+            with self.subTest(session_id=session_id):
+                resp = self.client.get(
+                    self.get_get_flow_session_content_url(
+                        auto_add_default_flow_session_id=False),
+                    data={"flow_session_id": session_id},
+                    HTTP_AUTHORIZATION="Token %i_%s" % (
+                        token.id, self.default_token_hash_str))
+                self.assertContains(
+                    resp, "flow_session_id GET parameter must be an integer",
+                    status_code=400)
+
+    def test_fail_flow_session_id_out_of_range(self):
+        token = self.create_token()
+
+        resp = self.client.get(
+            self.get_get_flow_session_content_url(
+                flow_session_id="9" * 30),
+            HTTP_AUTHORIZATION="Token %i_%s" % (
+                token.id, self.default_token_hash_str))
+        self.assertEqual(resp.status_code, 404)
 
     def test_fail_no_permission(self):
         self.start_flow(self.flow_id)

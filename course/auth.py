@@ -47,7 +47,7 @@ from django.contrib.auth import (
     logout as auth_logout,
 )
 from django.contrib.auth.decorators import login_required, user_passes_test
-from django.contrib.auth.forms import AuthenticationForm as AuthenticationFormBase
+from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.validators import ASCIIUsernameValidator
 from django.core.exceptions import (
     MultipleObjectsReturned,
@@ -96,6 +96,11 @@ if TYPE_CHECKING:
 
     from django.db.models import query
     from social_core.backends.base import BaseAuth
+
+    # django-types makes this generic, while django-stubs does not.
+    AuthenticationFormBase = AuthenticationForm[User]  # type: ignore[type-arg]
+else:
+    AuthenticationFormBase = AuthenticationForm
 
 
 # {{{ impersonation
@@ -229,7 +234,7 @@ def impersonate(request: http.HttpRequest) -> http.HttpResponse:
     if not is_authed(request.user):
         raise PermissionDenied()
 
-    impersonable_user_qset = get_impersonable_user_qset(cast("User", request.user))
+    impersonable_user_qset = get_impersonable_user_qset(request.user)
     if not impersonable_user_qset.count():
         raise PermissionDenied()
 
@@ -454,7 +459,7 @@ def sign_in_by_user_pw(request, redirect_field_name=REDIRECT_FIELD_NAME):
     return TemplateResponse(request, "course/login.html", context)
 
 
-class SignUpForm(StyledModelForm):
+class SignUpForm(StyledModelForm[User]):
     username = forms.CharField(required=True, max_length=30,
             label=_("Username"),
             validators=[ASCIIUsernameValidator()])
@@ -903,7 +908,7 @@ def is_inst_id_editable_before_validation() -> bool:
         settings, "RELATE_EDITABLE_INST_ID_BEFORE_VERIFICATION", True)
 
 
-class UserForm(StyledModelForm):
+class UserForm(StyledModelForm[User]):
     institutional_id_confirm = forms.CharField(
             max_length=100,
             label=_("Institutional ID Confirmation"),
@@ -1129,7 +1134,7 @@ def social_set_user_email_verified(backend, details, user=None, *args, **kwargs)
 
 
 def social_auth_check_domain_against_blacklist(
-        backend: BaseAuth, details: dict[str, str],
+        backend: BaseAuth[http.HttpResponse], details: dict[str, str],
         *_args: Any, **_kwargs: Any):
     email = details.get("email")
 
@@ -1427,7 +1432,7 @@ def with_course_api_auth(method: str) -> Any:
 
 # {{{ manage API auth tokens
 
-class AuthenticationTokenForm(StyledModelForm):
+class AuthenticationTokenForm(StyledModelForm[AuthenticationToken]):
     class Meta:
         model = AuthenticationToken
         fields = (

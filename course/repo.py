@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 
-def _get_cache_key_root():
+def _get_cache_key_root() -> str:
     # Not bumping the cache key for semantically-significant model updates has
     # potentially catastrophic consequences, since stale/invalid models
     # will get pulled from the model cache without warning. In addition to being

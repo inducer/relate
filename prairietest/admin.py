@@ -35,13 +35,14 @@ from typing_extensions import override
 from accounts.models import User  # ruff:ignore[typing-only-first-party-import]
 from course.constants import ParticipationPermission as PPerm
 from prairietest.models import AllowEvent, DenyEvent, Facility, MostRecentDenyEvent
+from relate.utils import is_authed
 
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
 
 
-class FacilityAdminForm(forms.ModelForm):
+class FacilityAdminForm(forms.ModelForm[Facility]):
     class Meta:
         model = Facility
         fields = "__all__"
@@ -54,7 +55,7 @@ class FacilityAdminForm(forms.ModelForm):
 class FacilityAdmin(admin.ModelAdmin[Facility]):
     @override
     def get_queryset(self, request: http.HttpRequest) -> QuerySet[Facility]:
-        assert request.user.is_authenticated
+        assert is_authed(request.user)
 
         qs = super().get_queryset(request)
         if request.user.is_superuser:
@@ -94,7 +95,7 @@ def _filter_events_for_user(
 class AllowEventAdmin(admin.ModelAdmin[AllowEvent]):
     @override
     def get_queryset(self, request: http.HttpRequest) -> QuerySet[AllowEvent]:
-        assert request.user.is_authenticated
+        assert is_authed(request.user)
 
         qs = super().get_queryset(request)
         return _filter_events_for_user(qs, request.user)
@@ -108,7 +109,7 @@ class AllowEventAdmin(admin.ModelAdmin[AllowEvent]):
 class DenyEventAdmin(admin.ModelAdmin[DenyEvent]):
     @override
     def get_queryset(self, request: http.HttpRequest) -> QuerySet[DenyEvent]:
-        assert request.user.is_authenticated
+        assert is_authed(request.user)
 
         qs = super().get_queryset(request)
         return _filter_events_for_user(qs, request.user)
@@ -122,7 +123,7 @@ class DenyEventAdmin(admin.ModelAdmin[DenyEvent]):
 class MostRecentDenyEventAdmin(admin.ModelAdmin[MostRecentDenyEvent]):
     @override
     def get_queryset(self, request: http.HttpRequest) -> QuerySet[MostRecentDenyEvent]:
-        assert request.user.is_authenticated
+        assert is_authed(request.user)
 
         qs = super().get_queryset(request)
         if request.user.is_superuser:

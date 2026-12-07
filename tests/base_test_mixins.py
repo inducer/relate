@@ -35,7 +35,6 @@ from functools import partial
 from types import MethodType
 from typing import TYPE_CHECKING
 
-import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
@@ -2550,21 +2549,6 @@ class SubprocessRunpyContainerMixin:
     the TestCase include test(s) for code questions
     """
 
-    def __init_subclass__(cls, **kwargs: object) -> None:
-        super().__init_subclass__(**kwargs)
-        # All subclasses must not run concurrently in multiple pytest-xdist
-        # workers to avoid conflicts on the fixed port used by the faked
-        # runpy container. When running under xdist, only the first worker
-        # ("gw0") will execute these tests; other workers skip them.
-        worker = os.environ.get("PYTEST_XDIST_WORKER")
-        if worker is not None and worker != "gw0":
-            pytest.mark.skip(
-                reason=(
-                    "SubprocessRunpyContainerMixin tests are restricted to a "
-                    "single pytest-xdist worker to avoid port conflicts."
-                )
-            )(cls)
-
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -2580,14 +2564,42 @@ class SubprocessRunpyContainerMixin:
                     os.path.join(
                         os.path.dirname(__file__), os.pardir,
                         "docker-image-run-py", "runcode")),
+                "--port", "0",
                 ]
-        cls.faked_container_process = subprocess.Popen(
-            args,
-            # stdout=subprocess.DEVNULL,
+        # A file allows bounded startup polling without blocking on readline().
+        port_output = cls.enterClassContext(tempfile.TemporaryFile(mode="w+t"))
+        cls.faked_container_process = subprocess.Popen(args, stdout=port_output)
 
-            # because runpy prints to stderr
-            # stderr=subprocess.DEVNULL
-        )
+        def stop_server():
+            process = cls.faked_container_process
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+        cls.addClassCleanup(stop_server)
+
+        from time import monotonic, sleep
+
+        from course.page.code import DOCKER_TIMEOUT
+
+        deadline = monotonic() + DOCKER_TIMEOUT
+        while True:
+            port_output.seek(0)
+            port = port_output.readline().strip()
+            if port:
+                break
+            returncode = cls.faked_container_process.poll()
+            if returncode is not None:
+                raise RuntimeError(f"Test runpy server exited with status {returncode}")
+            if monotonic() >= deadline:
+                raise RuntimeError("Timeout waiting for test runpy server to start")
+            sleep(0.01)
+
+        cls.enterClassContext(mock.patch(
+            "course.page.code.CODE_QUESTION_CONTAINER_PORT", int(port)))
 
     def setUp(self):
         super().setUp()
@@ -2604,14 +2616,7 @@ class SubprocessRunpyContainerMixin:
 
         # Make sure SPAWN_CONTAINERS is reset to True
         assert SPAWN_CONTAINERS
-        if sys.platform.startswith("win"):
-            # Without these lines, tests on Appveyor hanged when all tests
-            # finished.
-            # However, On nix platforms, these lines resulted in test
-            # failure when there were more than one TestCases which were using
-            # this mixin. So we don't kill the subprocess, and it won't bring
-            # bad side effects to remainder tests.
-            cls.faked_container_process.kill()
+
 
 # }}}
 

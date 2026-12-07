@@ -236,7 +236,7 @@ def git_clone_and_create_course(
     return repo
 
 
-class CourseCreationForm(StyledModelForm):
+class CourseCreationForm(StyledModelForm[Course]):
     class Meta:
         model = Course
         fields = (

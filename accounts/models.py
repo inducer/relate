@@ -26,6 +26,8 @@ THE SOFTWARE.
 """
 
 
+from typing import ClassVar, Self
+
 from django.contrib.auth.models import (
     AbstractBaseUser,
     PermissionsMixin,
@@ -78,7 +80,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
     date_joined = models.DateTimeField(_("date joined"), default=timezone.now)
 
-    objects = UserManager()
+    objects: ClassVar[UserManager[Self]] = UserManager()
 
     is_staff = models.BooleanField(
         _("staff status"),
@@ -130,7 +132,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     USERNAME_FIELD = "username"
     REQUIRED_FIELDS = ["email"]
 
-    class Meta:
+    class Meta(AbstractBaseUser.Meta, PermissionsMixin.Meta):
+        abstract = False
         verbose_name = _("user")
         verbose_name_plural = _("users")
 

@@ -30,6 +30,7 @@ from django.utils.translation import gettext_lazy as _
 
 from course.admin import _filter_course_linked_obj_for_user, _filter_courses_for_user
 from course.models import Course, Participation
+from relate.utils import is_authed
 
 from .models import User
 
@@ -47,7 +48,7 @@ class CourseListFilter(admin.SimpleListFilter):
 
     def lookups(self, request, model_admin):
         course_identifiers = (
-            _filter_courses_for_user(Course.objects, request.user)
+            _filter_courses_for_user(Course.objects.all(), request.user)
             .values_list("identifier", flat=True))
         return zip(course_identifiers, course_identifiers, strict=True)
 
@@ -80,8 +81,8 @@ class UserAdmin(UserAdminBase):
             "status", CourseListFilter)  # type: ignore
     search_fields = (*tuple(UserAdminBase.search_fields), "institutional_id")
 
-    _fsets = UserAdminBase.fieldsets
-    assert _fsets is not None
+    assert UserAdminBase.fieldsets is not None
+    _fsets = list(UserAdminBase.fieldsets)
 
     fieldsets = (
             *_fsets[:1],
@@ -101,7 +102,8 @@ class UserAdmin(UserAdminBase):
 
     def get_fieldsets(self, request, obj=None):
         fieldsets = super().get_fieldsets(request, obj)
-        if request is not None and request.user.is_superuser:
+        if (request is not None
+                and is_authed(request.user) and request.user.is_superuser):
             return fieldsets
         return tuple(
             fields for fields in fieldsets
@@ -111,12 +113,14 @@ class UserAdmin(UserAdminBase):
 
     def get_list_display(self, request):
         list_display = super().get_list_display(request)
-        if request is not None and request.user.is_superuser:
+        if (request is not None
+                and is_authed(request.user) and request.user.is_superuser):
             return list_display
         return tuple(f for f in list_display if f != "is_staff")
 
     def get_list_filter(self, request):
         list_filter = super().get_list_filter(request)
-        if request is not None and request.user.is_superuser:
+        if (request is not None
+                and is_authed(request.user) and request.user.is_superuser):
             return list_filter
         return tuple(f for f in list_filter if f != "is_staff")

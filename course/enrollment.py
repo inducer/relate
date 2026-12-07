@@ -64,7 +64,7 @@ from course.models import (
     ParticipationTag,
 )
 from course.utils import LanguageOverride, course_view, render_course_page
-from relate.utils import StyledForm, StyledModelForm, string_concat
+from relate.utils import StyledForm, StyledModelForm, is_authed, string_concat
 
 
 # {{{ for mypy
@@ -162,7 +162,7 @@ def enroll_view(
     course = get_object_or_404(Course, identifier=course_identifier)
 
     user = request.user
-    assert user.is_authenticated
+    assert is_authed(user)
 
     participations = Participation.objects.filter(course=course, user=user)
     if not participations.count():
@@ -913,7 +913,7 @@ def query_participations(pctx):
 
 # {{{ edit_participation
 
-class EditParticipationForm(StyledModelForm):
+class EditParticipationForm(StyledModelForm[Participation]):
 
     def __init__(self, add_new: bool, pctx: CoursePageContext,
             *args: Any, **kwargs: Any) -> None:

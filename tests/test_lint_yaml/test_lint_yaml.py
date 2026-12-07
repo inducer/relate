@@ -6,17 +6,18 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("yaml_file", ["pass.yml", "fail.yml"])
-def test_yaml_lint(yaml_file):
-    from subprocess import Popen
+@pytest.mark.parametrize(("yaml_file", "expected_returncode"), [
+    ("pass.yml", 0),
+    ("fail.yml", 1),
+])
+def test_yaml_lint(yaml_file: str, expected_returncode: int):
+    from subprocess import run
     thisdir = os.path.dirname(os.path.realpath(__file__))
-    stream = Popen([sys.executable, "-m", "relate", "lint-yaml",
-                    "--config-file",
-                    os.path.join(thisdir, ".yamllint.yml"),
-                    os.path.join(thisdir, yaml_file)])
-    stream.wait()
+    result = run([sys.executable, "-m", "relate", "lint-yaml",
+                  "--config-file",
+                  os.path.join(thisdir, ".yamllint.yml"),
+                  os.path.join(thisdir, yaml_file)],
+                 capture_output=True, text=True, check=False)
 
-    if stream.returncode and "pass" in yaml_file:
-        raise Exception("File that was supposed to pass did not pass")
-    elif stream.returncode == 0 and "fail" in yaml_file:
-        raise Exception("File that was supposed to fail did not fail")
+    assert "Traceback" not in result.stderr, result.stderr
+    assert result.returncode == expected_returncode, result.stdout + result.stderr

@@ -145,7 +145,7 @@ class Histogram:
                 sum(weight for val, weight in self.num_values)
                 + sum(self.string_weights.values()))
 
-    def get_bin_info_list(self):
+    def get_bin_info_list(self) -> list[BinInfo]:
         min_value = self.num_min_value
         max_value = self.num_max_value
 

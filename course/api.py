@@ -103,9 +103,15 @@ def get_flow_session_content(
     try:
         session_id_str = api_ctx.request.GET["flow_session_id"]
     except KeyError:
-        raise APIError("must specify flow_id GET parameter")
+        raise APIError("must specify flow_session_id GET parameter")
 
-    session_id = int(session_id_str)
+    if not isinstance(session_id_str, str):
+        raise APIError("flow_session_id GET parameter must be an integer")
+
+    try:
+        session_id = int(session_id_str)
+    except ValueError:
+        raise APIError("flow_session_id GET parameter must be an integer")
 
     flow_session = get_object_or_404(FlowSession, id=session_id)
 
