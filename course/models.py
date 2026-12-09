@@ -936,6 +936,8 @@ class FlowSession(models.Model):
     participation = models.ForeignKey(Participation, null=True, blank=True,
             db_index=True, related_name="flow_sessions",
             verbose_name=_("Participation"), on_delete=models.CASCADE)
+    # Django supplies the raw foreign-key attribute at runtime.
+    participation_id: int | None  # pyright: ignore[reportUninitializedInstanceVariable]
 
     # This looks like it's redundant with participation, above--but it's not.
     # Again--'participation' is nullable, and it is useful to be able to
