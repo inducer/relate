@@ -144,7 +144,7 @@
               {% endif %}
           </span></a>
           {% if pperm.view_participant_masked_profile %}
-              {% if participation|has_permission:"view_gradebook" %}
+              {% if participation.can_view_gradebook %}
                   ({{ participation.get_role_desc }})
               {% endif %}
           {% endif %}
@@ -154,7 +154,7 @@
                 <span class="sensitive">
                     {{ participation.user.get_full_name }}
                 </span>
-              {% if participation|has_permission:"view_gradebook" %}
+              {% if participation.can_view_gradebook %}
                 ({{ participation.get_role_desc }})
               {% endif %}
               {% for ptag in participation.tags.all %}

@@ -41,6 +41,7 @@ from django.core.exceptions import (
     SuspiciousOperation,
 )
 from django.db import connection, transaction
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.timezone import now
@@ -61,6 +62,8 @@ from course.models import (
     GradeStateMachine,
     GradingOpportunity,
     Participation,
+    ParticipationPermission,
+    ParticipationRolePermission,
 )
 from course.utils import course_view, render_course_page
 from course.views import get_now_or_fake_time
@@ -628,11 +631,26 @@ def view_grades_by_opportunity(
     # NOTE: It's important that these queries are sorted consistently,
     # also consistently with the code below.
 
+    # The table only needs this one permission; calling has_permission in the
+    # template would load all permissions separately for every participant.
+    argumentless = Q(argument__isnull=True) | Q(argument="")
+    role_permissions = ParticipationRolePermission.objects.filter(
+            argumentless,
+            role__course=pctx.course,
+            role__participation=OuterRef("pk"),
+            permission=PPerm.view_gradebook)
+    individual_permissions = ParticipationPermission.objects.filter(
+            argumentless,
+            participation=OuterRef("pk"),
+            permission=PPerm.view_gradebook)
     participations = list(get_gradebook_participations(
                 pctx.course, stats_only_participants(pctx.request))
             .filter(status=ParticipationStatus.active)
             .order_by("id")
-            .select_related("user"))
+            .select_related("user")
+            .prefetch_related("tags", "roles")
+            .annotate(can_view_gradebook=(
+                Exists(role_permissions) | Exists(individual_permissions))))
 
     grade_changes = list(GradeChange.objects
             .filter(opportunity=opportunity)
@@ -646,7 +664,9 @@ def view_grades_by_opportunity(
     if opportunity.flow_id:
         flow_sessions: list[FlowSession] | None = list(FlowSession.objects
                 .filter(
+                    course=pctx.course,
                     flow_id=opportunity.flow_id,
+                    participation_id__in=[p.pk for p in participations],
                     )
                 .order_by(
                     "participation__id",
@@ -691,9 +711,9 @@ def view_grades_by_opportunity(
             while (
                     fsess_idx < len(flow_sessions)
                     and (
-                        flow_sessions[fsess_idx].participation is None
+                        flow_sessions[fsess_idx].participation_id is None
                         or (
-                            not_none(flow_sessions[fsess_idx].participation).pk
+                            not_none(flow_sessions[fsess_idx].participation_id)
                             < participation.pk))):
                 fsess_idx += 1
 
@@ -701,10 +721,7 @@ def view_grades_by_opportunity(
 
             while (
                     fsess_idx < len(flow_sessions)
-                    and flow_sessions[fsess_idx].participation is not None
-                    and (
-                        not_none(flow_sessions[fsess_idx].participation).pk
-                        == participation.pk)):
+                    and flow_sessions[fsess_idx].participation_id == participation.pk):
                 my_flow_sessions.append(flow_sessions[fsess_idx])
                 fsess_idx += 1
 
