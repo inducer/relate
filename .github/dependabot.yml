@@ -12,7 +12,7 @@ updates:
       directory: "/"
       schedule:
           interval: "monthly"
-      versioning-strategy: increase-if-necessary
+      versioning-strategy: lockfile-only
       groups:
           pip:
               patterns:
@@ -22,7 +22,7 @@ updates:
       directory: "/"
       schedule:
           interval: "monthly"
-      versioning-strategy: increase-if-necessary
+      versioning-strategy: lockfile-only
       groups:
           npm:
               patterns:
