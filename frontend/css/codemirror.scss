@@ -23,6 +23,17 @@
   @extend .bg-body-secondary;
 }
 
+.cm-editor .cm-tooltip {
+  @extend .bg-body-secondary;
+  @extend .text-body;
+  @extend .border-secondary-subtle;
+}
+
+.cm-editor .cm-tooltip-autocomplete ul li[aria-selected] {
+  @extend .bg-primary;
+  @extend .text-white;
+}
+
 /* Based on https://discuss.codemirror.net/t/dynamic-light-mode-dark-mode-how/4709/5 */
 
 .cm-editor, .cm-view {
