@@ -449,6 +449,32 @@ class CodeQuestionTest(SingleCoursePageSandboxTestBaseMixin,
                                                                               None)
                     self.assertEqual(len(mail.outbox), 0)
 
+    def test_send_email_connection_failure_with_message_only_grading_error(self):
+        error_message = "Could not contact grading agent <localhost>"
+        mail_error = "mail connection failed"
+        with (
+                mock.patch(RUNCODE_WITH_RETRIES_PATH, autospec=True,
+                    return_value={"result": "uncaught_error",
+                                  "message": error_message}),
+                mock.patch("course.page.PageContext") as mock_page_context,
+                mock.patch("relate.utils.get_outbound_mail_connection",
+                    side_effect=RuntimeError(mail_error))):
+            mock_page_context.return_value.in_sandbox = False
+            mock_page_context.return_value.course = self.course
+            mock_page_context.return_value.commit_sha = b"1234"
+
+            resp = self.get_page_sandbox_submit_answer_response(
+                markdowns.CODE_MARKDOWN,
+                answer_data={"answer": ["c = 1 + 2\r"]})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertResponseContextAnswerFeedbackCorrectnessEquals(resp, None)
+        self.assertResponseContextAnswerFeedbackContainsFeedback(resp, mail_error)
+        self.assertResponseContextAnswerFeedbackContainsFeedback(
+            resp, "<pre>Could not contact grading agent &lt;localhost&gt;</pre>",
+            html=True)
+        self.assertEqual(len(mail.outbox), 0)
+
     def assert_runpy_result_and_response(self, result_type, expected_msgs=None,
                                          not_expected_msgs=None,
                                          correctness=0, mail_count=0, in_html=False,
@@ -504,6 +530,14 @@ class CodeQuestionTest(SingleCoursePageSandboxTestBaseMixin,
             self.assert_runpy_result_and_response(
                 "unknown_error", None)
         self.assertIn("invalid run result: unknown_error", str(e.exception))
+
+    def test_message_in_feedback(self):
+        self.assert_runpy_result_and_response(
+            "uncaught_error",
+            "<pre>Could not contact grading agent &lt;localhost&gt;</pre>",
+            correctness=None,
+            in_html=True,
+            message="Could not contact grading agent <localhost>")
 
     def test_traceback_in_feedback(self):
         self.assert_runpy_result_and_response(

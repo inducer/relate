@@ -2,10 +2,10 @@
 
 if test "$1" = "-f"; then
         RLCONTAINER=full
-        IMGNAME=inducer/relate-runcode-python-amd64-full
+        IMGNAME=inducer/relate-runcode-v2-python-amd64-full
 else
         RLCONTAINER=base
-        IMGNAME=inducer/relate-runcode-python-amd64
+        IMGNAME=inducer/relate-runcode-v2-python-amd64
 fi
 
 cp ../course/page/code_feedback.py .

@@ -2544,79 +2544,51 @@ class MockAddMessageMixing:
 # {{{ SubprocessRunpyContainerMixin
 
 class SubprocessRunpyContainerMixin:
+    """Run trusted code-question tests in single-shot local subprocesses.
+
+    This bypasses the grading agent, not a security boundary: never use it to
+    execute untrusted submissions outside the test suite.
     """
-    This mixin is used to fake a runpy container, only needed when
-    the TestCase include test(s) for code questions
-    """
-
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-
-        python_executable = os.getenv("PY_EXE")
-
-        if not python_executable:
-            python_executable = sys.executable
-
-        import subprocess
-        args = [python_executable,
-                os.path.abspath(
-                    os.path.join(
-                        os.path.dirname(__file__), os.pardir,
-                        "docker-image-run-py", "runcode")),
-                "--port", "0",
-                ]
-        # A file allows bounded startup polling without blocking on readline().
-        port_output = cls.enterClassContext(tempfile.TemporaryFile(mode="w+t"))
-        cls.faked_container_process = subprocess.Popen(args, stdout=port_output)
-
-        def stop_server():
-            process = cls.faked_container_process
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-
-        cls.addClassCleanup(stop_server)
-
-        from time import monotonic, sleep
-
-        from course.page.code import DOCKER_TIMEOUT
-
-        deadline = monotonic() + DOCKER_TIMEOUT
-        while True:
-            port_output.seek(0)
-            port = port_output.readline().strip()
-            if port:
-                break
-            returncode = cls.faked_container_process.poll()
-            if returncode is not None:
-                raise RuntimeError(f"Test runpy server exited with status {returncode}")
-            if monotonic() >= deadline:
-                raise RuntimeError("Timeout waiting for test runpy server to start")
-            sleep(0.01)
-
-        cls.enterClassContext(mock.patch(
-            "course.page.code.CODE_QUESTION_CONTAINER_PORT", int(port)))
 
     def setUp(self):
         super().setUp()
-        self.faked_container_patch = mock.patch(
-            "course.page.code.SPAWN_CONTAINERS", False)
-        self.faked_container_patch.start()
-        self.addCleanup(self.faked_container_patch.stop)
 
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
+        import subprocess
 
-        from course.page.code import SPAWN_CONTAINERS
+        from course.page.code_run_backend import RunRequest, RunResponse
 
-        # Make sure SPAWN_CONTAINERS is reset to True
-        assert SPAWN_CONTAINERS
+        def request_run(
+            run_req: RunRequest, run_timeout: float, image: str | None = None
+        ) -> RunResponse:
+            del image
+            args = [
+                os.getenv("PY_EXE") or sys.executable,
+                os.path.abspath(os.path.join(
+                    os.path.dirname(__file__), os.pardir,
+                    "docker-image-run-py", "runcode")),
+            ]
+            try:
+                completed = subprocess.run(
+                    args,
+                    input=run_req.model_dump_json(),
+                    capture_output=True,
+                    text=True,
+                    timeout=run_timeout,
+                    check=True,
+                )
+            except subprocess.TimeoutExpired:
+                return RunResponse(result="timeout")
+            except subprocess.CalledProcessError as exc:
+                raise RuntimeError(
+                    f"Local grading subprocess failed: {exc.stderr}"
+                ) from exc
+            marker, response = completed.stdout.split("\n", 1)
+            assert marker == "RELATE-RUNCODE-READY"
+            return RunResponse.model_validate_json(response)
 
+        patch = mock.patch("relate.grading_client.request_run", side_effect=request_run)
+        patch.start()
+        self.addCleanup(patch.stop)
 
 # }}}
 

@@ -1,6 +1,6 @@
 FROM debian:testing-slim
 MAINTAINER Andreas Kloeckner <inform@tiker.net>
-EXPOSE 9941
+
 ARG RLCONTAINER
 RUN useradd runcode
 
@@ -35,7 +35,7 @@ RUN if [ "$RLCONTAINER" = "full" ] ; then  apt-get -o APT::Install-Recommends=0 
   git; \
   fi
 
-RUN pip install pydantic
+RUN pip install --break-system-packages pydantic
 
 RUN if [ "$RLCONTAINER" = "full" ] ; then python3 -m pip install --break-system-packages git+https://github.com/inducer/pymbolic.git; fi
 RUN if [ "$RLCONTAINER" = "full" ] ; then python3 -m pip install --break-system-packages git+https://github.com/inducer/loopy.git; fi
