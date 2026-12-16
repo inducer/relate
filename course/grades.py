@@ -166,6 +166,7 @@ def view_participant_grades(pctx: CoursePageContext,
                     grade_state_machine=state_machine))
 
     return render_course_page(pctx, "course/gradebook-participant.html", {
+        "stats_only_participants": stats_only_participants(pctx.request),
         "grade_table": grade_table,
         "grade_participation": grade_participation,
         "grading_opportunities": grading_opps,
@@ -183,12 +184,13 @@ def view_participant_list(pctx: CoursePageContext) -> http.HttpResponse:
     if not pctx.has_permission(PPerm.view_gradebook):
         raise PermissionDenied(_("may not view grade book"))
 
-    participations = list(get_gradebook_participations(
-                pctx.course, stats_only_participants(pctx.request))
+    stats_only = stats_only_participants(pctx.request)
+    participations = list(get_gradebook_participations(pctx.course, stats_only)
             .order_by("user__username")
             .select_related("user"))
 
     return render_course_page(pctx, "course/gradebook-participant-list.html", {
+        "stats_only_participants": stats_only,
         "participations": participations,
         })
 
@@ -198,7 +200,7 @@ def view_participant_list(pctx: CoursePageContext) -> http.HttpResponse:
 # {{{ grading opportunity list
 
 @course_view
-def view_grading_opportunity_list(pctx):
+def view_grading_opportunity_list(pctx: CoursePageContext) -> http.HttpResponse:
     if not pctx.has_permission(PPerm.view_gradebook):
         raise PermissionDenied(_("may not view grade book"))
 
@@ -209,6 +211,7 @@ def view_grading_opportunity_list(pctx):
             .order_by("identifier"))
 
     return render_course_page(pctx, "course/gradebook-opp-list.html", {
+        "stats_only_participants": stats_only_participants(pctx.request),
         "grading_opps": grading_opps,
         })
 
@@ -296,8 +299,8 @@ def view_gradebook(pctx: CoursePageContext) -> http.HttpResponse:
     if not pctx.has_permission(PPerm.view_gradebook):
         raise PermissionDenied(_("may not view grade book"))
 
-    participations, grading_opps, grade_table = get_grade_table(
-            pctx.course, stats_only_participants(pctx.request))
+    stats_only = stats_only_participants(pctx.request)
+    participations, grading_opps, grade_table = get_grade_table(pctx.course, stats_only)
 
     def grade_key(entry: tuple[Participation, list[GradeInfo]]) -> str:
         (participation, _grades) = entry
@@ -306,6 +309,7 @@ def view_gradebook(pctx: CoursePageContext) -> http.HttpResponse:
     grade_table = sorted(zip(participations, grade_table, strict=True), key=grade_key)
 
     return render_course_page(pctx, "course/gradebook.html", {
+        "stats_only_participants": stats_only,
         "grade_table": grade_table,
         "grading_opportunities": grading_opps,
         "participations": participations,
@@ -643,8 +647,8 @@ def view_grades_by_opportunity(
             argumentless,
             participation=OuterRef("pk"),
             permission=PPerm.view_gradebook)
-    participations = list(get_gradebook_participations(
-                pctx.course, stats_only_participants(pctx.request))
+    stats_only = stats_only_participants(pctx.request)
+    participations = list(get_gradebook_participations(pctx.course, stats_only)
             .filter(status=ParticipationStatus.active)
             .order_by("id")
             .select_related("user")
@@ -779,6 +783,7 @@ def view_grades_by_opportunity(
     grade_table.sort(key=lambda entry: entry[0].user.username)
 
     return render_course_page(pctx, "course/gradebook-by-opp.html", {
+        "stats_only_participants": stats_only,
         "opportunity": opportunity,
         "participations": participations,
         "grade_state_change_types": GradeStateChangeType,
@@ -1164,6 +1169,7 @@ def view_single_grade(pctx: CoursePageContext, participation_id: str,
     # }}}
 
     return render_course_page(pctx, "course/gradebook-single.html", {
+        "stats_only_participants": stats_only_participants(pctx.request),
         "opportunity": opportunity,
         "avg_grade_percentage": avg_grade_percentage,
         "avg_grade_population": avg_grade_population,

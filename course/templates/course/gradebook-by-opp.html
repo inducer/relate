@@ -136,7 +136,7 @@
       {% for participation, grade_info in grade_table %}
       <tr>
         <th class="headcol">
-          <a href="{% url "relate-view_single_grade" course.identifier participation.id opportunity.id %}?stats_only_participants={{ request.GET.stats_only_participants|default:'1' }}"><span class="sensitive">
+          <a href="{% url "relate-view_single_grade" course.identifier participation.id opportunity.id %}?stats_only_participants={{ stats_only_participants|yesno:"1,0" }}"><span class="sensitive">
               {% if not pperm.view_participant_masked_profile %}
                   {{ participation.user.username }}
               {% else %}
@@ -175,7 +175,7 @@
             {% if page_idx == None %}
               &mdash;
             {% else %}
-              <a href="{% url "relate-grade_flow_page" course.identifier grade_info.flow_session.id page_idx %}?stats_only_participants={{ request.GET.stats_only_participants|default:'1' }}">
+              <a href="{% url "relate-grade_flow_page" course.identifier grade_info.flow_session.id page_idx %}?stats_only_participants={{ stats_only_participants|yesno:"1,0" }}">
                 {% if grade != None and grade.percentage != None %}
                   {{ grade.percentage|floatformat:"-2" }}%
                 {% else %}
@@ -244,7 +244,7 @@
           {% endif %}
           >
           {% if grade_info.grade_state_machine != None %}
-            <a href="{% url "relate-view_single_grade" course.identifier participation.id opportunity.id %}?stats_only_participants={{ request.GET.stats_only_participants|default:'1' }}">
+            <a href="{% url "relate-view_single_grade" course.identifier participation.id opportunity.id %}?stats_only_participants={{ stats_only_participants|yesno:"1,0" }}">
               <span class="sensitive">{{ grade_info.grade_state_machine.stringify_state }}</span></a>
           {% endif %}
         </td>

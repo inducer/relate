@@ -1,4 +1,4 @@
-{% load i18n %}{% blocktrans with page_id=page_id course_identifier=course.identifier feedback_text=feedback_text|safe %}Hi there,
+{% load i18n %}{% blocktrans with page_id=page_id course_identifier=course.identifier %}Hi there,
 I have some question with the flow page with ID "{{ page_id }}" in flow "{{ flow_session_id }}" of  "{{ course_identifier }}". Details of the question follows:
 -------------------------------------------------------------------
 {{ question_text }}

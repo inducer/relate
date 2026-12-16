@@ -166,8 +166,9 @@ def get_prev_visit_grades(
 
 
 @course_view
-def get_prev_grades_dropdown_content(pctx, flow_session_id, page_ordinal,
-                                     prev_grade_id):
+def get_prev_grades_dropdown_content(
+        pctx: CoursePageContext, flow_session_id: str, page_ordinal: str,
+        prev_grade_id: str) -> http.HttpResponse:
     """
     :return: serialized prev_grades items for rendering past-grades-dropdown
     """
@@ -180,13 +181,11 @@ def get_prev_grades_dropdown_content(pctx, flow_session_id, page_ordinal,
     if not pctx.participation.has_permission(PPerm.view_gradebook):
         raise PermissionDenied(_("may not view grade book"))
 
-    page_ordinal = int(page_ordinal)
-    flow_session_id = int(flow_session_id)
-
-    prev_grades = get_prev_visit_grades(pctx.course_identifier,
-                                        flow_session_id, page_ordinal, True)
+    prev_grades = get_prev_visit_grades(
+        pctx.course_identifier, int(flow_session_id), int(page_ordinal), True)
 
     return render(pctx.request, "course/prev-grades-dropdown.html", {
+                      "stats_only_participants": stats_only_participants(request),
                       "prev_grades": prev_grades,
                       "prev_grade_id": (
                           None
@@ -333,13 +332,14 @@ def grade_flow_page(
 
     # {{{ enable flow session zapping
 
+    stats_only = stats_only_participants(pctx.request)
     all_flow_sessions = list(FlowSession.objects
             .filter(
                 course=pctx.course,
                 flow_id=flow_session.flow_id,
                 participation__isnull=False,
                 participation__in=get_gradebook_participations(
-                    pctx.course, stats_only_participants(pctx.request)),
+                    pctx.course, stats_only),
                 in_progress=flow_session.in_progress)
             .order_by(
                 # Datatables will default to sorting the user list
@@ -568,6 +568,7 @@ def grade_flow_page(
             pctx,
             "course/grade-flow-page.html",
             {
+                "stats_only_participants": stats_only,
                 "flow_identifier": fpctx.flow_id,
                 "flow_session": flow_session,
                 "flow_desc": fpctx.flow_desc,

@@ -1,7 +1,7 @@
 {% load i18n %}
 
 <div class="mb-3">
-  {% if request.GET.stats_only_participants != '0' %}
+  {% if stats_only_participants %}
     <span class="text-muted">{% trans "Showing participants who count toward statistics." %}</span>
     <a class="btn btn-outline-secondary btn-sm" href="{% querystring stats_only_participants='0' %}">{% trans "Show all participants" %}</a>
   {% else %}

@@ -22,7 +22,7 @@
     </ul>
     <div class="relate-well">
       <br>
-      {{ form_text|safe }}
+      {% if form_text %}{{ form_text|safe }}{% endif %}
       {% crispy form %}
     </div>
   </div>

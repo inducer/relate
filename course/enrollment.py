@@ -55,6 +55,7 @@ from course.constants import (
     ParticipationStatus,
     UserStatus,
 )
+from course.gradebook import stats_only_participants
 from course.models import (
     Course,
     Participation,
@@ -831,7 +832,7 @@ class ParticipationQueryForm(StyledForm):
 @login_required
 @transaction.atomic
 @course_view
-def query_participations(pctx):
+def query_participations(pctx: CoursePageContext):
     if (
             not pctx.has_permission(PPerm.query_participation)
             or pctx.has_permission(PPerm.view_participant_masked_profile)):
@@ -904,6 +905,7 @@ def query_participations(pctx):
         form = ParticipationQueryForm()
 
     return render_course_page(pctx, "course/query-participations.html", {
+        "stats_only_participants": stats_only_participants(request),
         "form": form,
         "result": result,
     })
