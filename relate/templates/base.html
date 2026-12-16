@@ -16,7 +16,7 @@
     {% endblock %}
 
     {% block head_assets_form_media %}
-      {{ form.media }}
+      {% if form %}{{ form.media }}{% endif %}
     {% endblock %}
 
     {% block header_extra %}{% endblock %}

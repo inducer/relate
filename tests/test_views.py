@@ -32,6 +32,8 @@ from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.test.utils import override_settings
 from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 from django.utils.timezone import now, timedelta
+from django.utils.translation import override
+from django.views.defaults import server_error
 
 from course import constants, models, views
 from relate.celery import app
@@ -60,6 +62,14 @@ RELATE_FACILITIES = {
         "exams_only": False,
     },
 }
+
+
+class ServerErrorTest(SimpleTestCase):
+    def test_renders_without_request_context(self):
+        with override("en"):
+            response = server_error(RequestFactory().get("/"))
+
+        self.assertContains(response, "500 Server Error", status_code=500)
 
 
 class SetFakeTimeTest(SingleCourseTestMixin, TestCase):

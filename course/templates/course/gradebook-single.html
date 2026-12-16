@@ -51,7 +51,7 @@
       <td>{% trans "Flow" %}</td>
       <td>
         {% if show_privileged_info %}
-          <a href="{% url "relate-view_grades_by_opportunity" course.identifier opportunity.id %}?stats_only_participants={{ request.GET.stats_only_participants|default:'1' }}"><i class="bi bi-arrow-90deg-up"></i> <tt>{{ opportunity.flow_id }}</tt></a>
+          <a href="{% url "relate-view_grades_by_opportunity" course.identifier opportunity.id %}?stats_only_participants={{ stats_only_participants|yesno:"1,0" }}"><i class="bi bi-arrow-90deg-up"></i> <tt>{{ opportunity.flow_id }}</tt></a>
           &middot;
         {% endif %}
         <a href="{% url "relate-view_start_flow" course.identifier opportunity.flow_id %}">{% trans "Flow start page" %}</a>
@@ -253,7 +253,7 @@
                           <td>{{ visit.page_data.page_ordinal }}</td>
                           <td>
                             {% if show_privileged_info %}
-                              <a href="{% url "relate-grade_flow_page" course.identifier flow_session.id visit.page_data.page_ordinal %}?stats_only_participants={{ request.GET.stats_only_participants|default:'1' }}"><tt>{{ visit.page_data.group_id }}/{{ visit.page_data.page_id }}</tt></a>
+                              <a href="{% url "relate-grade_flow_page" course.identifier flow_session.id visit.page_data.page_ordinal %}?stats_only_participants={{ stats_only_participants|yesno:"1,0" }}"><tt>{{ visit.page_data.group_id }}/{{ visit.page_data.page_id }}</tt></a>
                             {% else %}
                               {% if visit.page_data.title %}
                                 {% if visit.page_data.bookmarked %}
@@ -265,19 +265,21 @@
                               {% endif %}
                             {% endif %}
                           </td>
-                          {% if visit.get_most_recent_grade != None and visit.get_most_recent_grade.value != None %}
-                            <td><span class="sensitive">{{ visit.get_most_recent_grade.percentage|floatformat:"-2" }}%</span></td>
-                            <td><span class="sensitive">{{ visit.get_most_recent_grade.value|floatformat:"-2" }}/{{ visit.get_most_recent_grade.max_points }}</span></td>
-                            {% if show_privileged_info %}
-                              <td>{{ visit.get_most_recent_grade.grader.username }} </td>
-                            {% endif %}
-                          {% else %}
-                            <td><span class="sensitive">{% trans "(no grade)" %}</span></td>
-                            <td></td>
-                            {% if show_privileged_info %}
+                          {% with grade=visit.get_most_recent_grade %}
+                            {% if grade != None and grade.value != None %}
+                              <td><span class="sensitive">{{ grade.percentage|floatformat:"-2" }}%</span></td>
+                              <td><span class="sensitive">{{ grade.value|floatformat:"-2" }}/{{ grade.max_points }}</span></td>
+                              {% if show_privileged_info %}
+                                <td>{% if grade.grader %}{{ grade.grader.username }}{% endif %}</td>
+                              {% endif %}
+                            {% else %}
+                              <td><span class="sensitive">{% trans "(no grade)" %}</span></td>
                               <td></td>
+                              {% if show_privileged_info %}
+                                <td></td>
+                              {% endif %}
                             {% endif %}
-                          {% endif %}
+                          {% endwith %}
                         </tr>
                       {% endif %}
                     {% endfor %}

@@ -18,7 +18,7 @@
   {% block form_description %}
   {% if form_description %}
     <h1>{{ form_description }}</h1>
-  {{ form_text|safe }}
+    {% if form_text %}{{ form_text|safe }}{% endif %}
   {% endif %}
   {% endblock %}
   {% block form %}

@@ -75,7 +75,7 @@ from relate.grading_client import (
     request_run,  # ruff: ignore[unused-import] -- public compatibility entry point
     request_run_with_retries,
 )
-from relate.utils import StyledVerticalForm, string_concat
+from relate.utils import StyledVerticalForm, get_site_name, string_concat
 
 
 # {{{ html sanitization helper
@@ -438,6 +438,7 @@ class CodeQuestion(PageBaseWithTitle, PageBaseWithValue, ABC):
                     "prompt_html":
                     markup_to_html(page_context, self.prompt),
                     "initial_code": self._initial_code(),
+                    "relate_site_name": _(get_site_name()),
                     "show_setup_code": getattr(
                         self, "show_setup_code", False),
                     "setup_code": getattr(self, "setup_code", ""),
