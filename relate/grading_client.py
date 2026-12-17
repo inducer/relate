@@ -361,6 +361,34 @@ _status_cache: dict[str, _CachedStatus] = {}
 _status_lock = threading.Lock()
 
 
+@dataclass(frozen=True)
+class RunnerStatusSnapshot:
+    agent: str
+    status: RunnerStatus | None = None
+    age_seconds: float | None = None
+    stale: bool = False
+
+
+def get_runner_status_snapshot() -> list[RunnerStatusSnapshot]:
+    """Read this process's grading cache without contacting any runners."""
+    config = Config.load()
+    with _status_lock:
+        cached_statuses = dict(_status_cache)
+        now = time.monotonic()
+
+    snapshot: list[RunnerStatusSnapshot] = []
+    for agent in config.agents:
+        cached = cached_statuses.get(agent)
+        if cached is None:
+            snapshot.append(RunnerStatusSnapshot(agent))
+        else:
+            age = now - cached.fetched_at
+            snapshot.append(RunnerStatusSnapshot(
+                agent, cached.status, age, age >= config.status_cache_seconds,
+            ))
+    return snapshot
+
+
 def _rank(config: Config, image: str, deadline: float) -> list[str]:
     ranked: list[tuple[bool, float, float, str]] = []
     now = time.monotonic()

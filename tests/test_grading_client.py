@@ -37,6 +37,8 @@ from unittest.mock import Mock
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
+from django.test import Client
+from django.urls import reverse
 from pydantic import ValidationError
 from relate_grading_protocol import (
     ClientRunSubmission,
@@ -46,6 +48,7 @@ from relate_grading_protocol import (
 
 from course.page.code_run_backend import RunRequest, RunResponse
 from relate import grading_client as client
+from tests.factories import UserFactory
 
 
 # A syntactically valid, authorized image for tests that do not exercise policy.
@@ -97,6 +100,62 @@ def status(
         "capacity": capacity,
         "draining": draining,
     }
+
+
+@pytest.mark.django_db
+def test_runner_status_view(
+    config: client.Config, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    browser = Client()
+    browser.force_login(UserFactory.create(is_staff=True, is_superuser=False))
+    url = reverse("relate-grading_runner_status")
+    http = Mock(return_value=(200, status(images=[IMAGE], running=2, draining=True)))
+    monkeypatch.setattr(client, "_http", http)
+    assert client._rank(config, IMAGE, time.monotonic() + 1) == []
+    first, second = config.agents
+    client._status_cache[first] = replace(
+        client._status_cache[first],
+        fetched_at=time.monotonic() - config.status_cache_seconds - 1,
+    )
+    del client._status_cache[second]
+    http.reset_mock()
+
+    response = browser.get(url)
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert f'href="{url}"' in content
+    assert first in content
+    assert second in content
+    assert IMAGE in content
+    assert "Draining" in content
+    assert "2 / 4" in content
+    assert "Stale" in content
+    assert "Unknown (no cached status)" in content
+    assert "no-store" in response.headers["Cache-Control"]
+    http.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_runner_status_view_requires_staff() -> None:
+    browser = Client()
+    url = reverse("relate-grading_runner_status")
+    assert browser.get(url).status_code == 403
+
+    browser.force_login(UserFactory.create(is_staff=False, is_superuser=False))
+    assert browser.get(url).status_code == 403
+    response = browser.get(reverse("relate-home"))
+    assert response.status_code == 200
+    assert f'href="{url}"' not in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_runner_status_view_unconfigured(settings: Settings) -> None:
+    settings.RELATE_GRADING_AGENTS = []
+    browser = Client()
+    browser.force_login(UserFactory.create(is_staff=True))
+    response = browser.get(reverse("relate-grading_runner_status"))
+    assert response.status_code == 200
+    assert "Grading runners are not configured" in response.content.decode()
 
 
 def test_shared_submission_round_trip(config: client.Config) -> None:
