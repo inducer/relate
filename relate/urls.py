@@ -100,6 +100,10 @@ urlpatterns = [
 
     # {{{ troubleshooting
 
+    path("grading-runner-status/",
+        course.views.grading_runner_status,
+        name="relate-grading_runner_status"),
+
     path("user/impersonate/",
         course.auth.impersonate,
         name="relate-impersonate"),

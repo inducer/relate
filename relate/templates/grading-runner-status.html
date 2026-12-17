@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block content %}
+  <h1>{% trans "Grading runner status" %}</h1>
+  <p>
+    {% blocktrans trimmed %}
+      This page shows the last status seen by the web process that served this request.
+      It does not contact the runners, and other processes may have different information.
+    {% endblocktrans %}
+  </p>
+  {% if runners is None %}
+    <div class="alert alert-warning" role="alert">
+      {% trans "Grading runners are not configured or the grading client configuration could not be loaded." %}
+    </div>
+  {% else %}
+    <div class="table-responsive">
+      <table class="table">
+        <thead>
+          <tr>
+            <th scope="col">{% trans "Runner" %}</th>
+            <th scope="col">{% trans "Last reported state" %}</th>
+            <th scope="col">{% trans "Running / capacity" %}</th>
+            <th scope="col">{% trans "Reported images" %}</th>
+            <th scope="col">{% trans "Cache age (seconds)" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for runner in runners %}
+            <tr>
+              <th scope="row">{{ runner.agent }}</th>
+              {% if runner.status is None %}
+                <td>{% trans "Unknown (no cached status)" %}</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+              {% else %}
+                <td>
+                  {% if runner.status.draining %}
+                    {% trans "Draining" %}
+                  {% elif runner.status.running >= runner.status.capacity %}
+                    {% trans "At capacity" %}
+                  {% else %}
+                    {% trans "Available" %}
+                  {% endif %}
+                </td>
+                <td>{{ runner.status.running }} / {{ runner.status.capacity }}</td>
+                <td>
+                  {% for image in runner.status.images %}
+                    <div><code>{{ image }}</code></div>
+                  {% empty %}
+                    {% trans "None reported" %}
+                  {% endfor %}
+                </td>
+                <td>
+                  {{ runner.age_seconds|floatformat:1 }}
+                  {% if runner.stale %}<span class="badge text-bg-warning">{% trans "Stale" %}</span>{% endif %}
+                </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}

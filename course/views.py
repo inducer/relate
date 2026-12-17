@@ -36,6 +36,7 @@ from django import forms, http
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import (
+    ImproperlyConfigured,
     ObjectDoesNotExist,
     PermissionDenied,
     SuspiciousOperation,
@@ -48,7 +49,7 @@ from django.utils.translation import (
     pgettext,
     pgettext_lazy,
 )
-from django.views.decorators.cache import cache_control
+from django.views.decorators.cache import cache_control, never_cache
 from django_select2.forms import Select2Widget
 from typing_extensions import override
 
@@ -404,6 +405,23 @@ def get_repo_file_response(
     return http.HttpResponse(data, content_type=content_type)
 
 # }}}
+
+
+@never_cache
+@http_dec.require_safe
+def grading_runner_status(request: RelateHttpRequest) -> http.HttpResponse:
+    user = request.user
+    if not (is_authed(user) and user.is_active and user.is_staff):
+        raise PermissionDenied()
+
+    from relate.grading_client import get_runner_status_snapshot
+
+    try:
+        runners = get_runner_status_snapshot()
+    except ImproperlyConfigured:
+        runners = None
+
+    return render(request, "grading-runner-status.html", {"runners": runners})
 
 
 # {{{ time travel

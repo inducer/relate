@@ -56,6 +56,11 @@
                             <li><a class="dropdown-item" href="{% url 'admin:index' %}" target="_blank">{% trans "Admin site" %}</a></li>
                           {% endif %}
                         {% endblock %}
+                        {% block navbar_dropdown_staff_menu_grading_runner_status %}
+                          {% if user.is_active and user.is_staff %}
+                            <li><a class="dropdown-item" href="{% url 'relate-grading_runner_status' %}">{% trans "Grading runner status" %}</a></li>
+                          {% endif %}
+                        {% endblock %}
                         {% block navbar_dropdown_staff_menu_purge_page_view_data %}
                           {% if user.is_superuser or pperm.use_admin_interface %}
                             <li><hr class="dropdown-divider"></li>
