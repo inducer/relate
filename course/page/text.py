@@ -37,7 +37,6 @@ from typing import (
 )
 
 from django import forms
-from django.utils.translation import gettext, gettext_lazy as _
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -83,6 +82,7 @@ from course.validation import (
     validate_nonempty,
 )
 from relate.call_with_timeout import TIMED_OUT, call_with_timeout_if_safe
+from relate.translation import gettext, gettext_lazy as _
 from relate.utils import (
     StyledFormBase,
     StyledVerticalForm,
@@ -612,10 +612,6 @@ class TextQuestionBase(PageBaseWithTitle, ABC):
 
         |is-optional-page-attr|
 
-    .. attribute:: access_rules
-
-        |access-rules-page-attr|
-
     .. attribute:: title
 
         |title-page-attr|
@@ -747,10 +743,6 @@ class SurveyTextQuestion(TextQuestionBase, PageBaseUngraded):
 
         |is-optional-page-attr|
 
-    .. attribute:: access_rules
-
-        |access-rules-page-attr|
-
     .. attribute:: title
 
         |title-page-attr|
@@ -839,10 +831,6 @@ class TextQuestion(TextQuestionBase, PageBaseWithValue, PageBaseWithoutHumanGrad
     .. attribute:: is_optional_page
 
         |is-optional-page-attr|
-
-    .. attribute:: access_rules
-
-        |access-rules-page-attr|
 
     .. attribute:: title
 
@@ -1065,10 +1053,6 @@ class HumanGradedTextQuestion(TextQuestionBase, PageBaseWithValue,
 
         |is-optional-page-attr|
 
-    .. attribute:: access_rules
-
-        |access-rules-page-attr|
-
     .. attribute:: title
 
         |title-page-attr|
@@ -1189,10 +1173,6 @@ class HumanGradedRichTextQuestion(PageBaseWithValue, PageBaseWithTitle,
     .. attribute:: is_optional_page
 
         |is-optional-page-attr|
-
-    .. attribute:: access_rules
-
-        |access-rules-page-attr|
 
     .. attribute:: title
 

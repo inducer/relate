@@ -43,7 +43,6 @@ from django.urls import resolve, reverse
 from jsonpatch import JsonPatch
 
 from course.constants import (
-    FlowPermission as FPerm,
     FlowSessionExpirationMode,
     GradeAggregationStrategy as GAStrategy,
     ParticipationStatus,
@@ -1726,7 +1725,7 @@ class CoursesTestMixinBase(SuperuserCreateMixin):
     default_session_start_rule = {
         "tag_session": None,
         "may_start_new_session": True,
-        "may_list_existing_sessions": True,
+        "session_list_ids": [],
         "default_expiration_mode": FlowSessionExpirationMode.end}
 
     def get_hacked_session_start_rule(self, **kwargs):
@@ -1747,27 +1746,19 @@ class CoursesTestMixinBase(SuperuserCreateMixin):
         defaults.update(kwargs)
         return FlowSessionStartMode(**defaults)
 
-    default_session_access_rule = {
-        "permissions": [FPerm.view, FPerm.end_session]}
-
-    def get_hacked_session_access_rule(self, **kwargs):
-        """
-        Used for mocking session_access_rule
-        :param kwargs: attributes in the mocked FlowSessionAccessRule instance
-        :return: a :class:`FlowSessionAccessRule` instance
-
-        Example:
-
-            with mock.patch(
-                    "course.flow.get_session_access_rule") as mock_get_arule:
-                mock_get_arule.return_value = (
-                    self.get_hacked_session_access_rule(
-                        permissions=[fperm.end_session]))
-        """
-        from course.content import FlowSessionAccessMode
-        defaults = deepcopy(self.default_session_access_rule)
-        defaults.update(kwargs)
-        return FlowSessionAccessMode(**defaults)
+    def get_hacked_session_access_rule(
+                self, *, may_view: bool = True, may_end: bool = True,
+                show_flow_grade: bool = True,
+            ):
+        from course.utils import FlowSessionAccessMode
+        return FlowSessionAccessMode(
+            may_view=may_view,
+            may_end=may_end,
+            show_flow_grade=show_flow_grade,
+            may_set_rollover_expiration_mode=False,
+            lock_down_as_exam_session=False,
+            show_session_time=False,
+        )
 
     default_session_grading_rule = {
         "grade_identifier": "la_quiz",

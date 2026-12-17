@@ -23,6 +23,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 """
 
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
 import pytest
 from django.test import TestCase
 
@@ -32,6 +35,10 @@ from tests.base_test_mixins import SingleCourseQuizPageTestMixin
 from tests.constants import PAGE_ERRORS, PAGE_WARNINGS
 from tests.test_sandbox import SingleCoursePageSandboxTestBaseMixin
 from tests.utils import mock
+
+
+if TYPE_CHECKING:
+    from course.utils import FlowPageAccessMode
 
 
 INLINE_MULTI_MARKDOWN_SINGLE = """
@@ -720,23 +727,18 @@ def get_repo_blob_side_effect(repo, full_name, commit_sha: bytes):
         return blob
 
 
-def get_page_behavior_not_show_correctness_side_effect(page,
-        permissions,
-        session_in_progress,
-        answer_was_graded,
-        generates_grade,
-        is_unenrolled_session,
-        viewing_prior_version=False):
-    page_behavior = get_page_behavior(
-        page,
-        permissions,
-        session_in_progress,
-        answer_was_graded,
-        generates_grade,
-        is_unenrolled_session,
-        viewing_prior_version)
-    page_behavior.show_correctness = False
-    return page_behavior
+def get_page_behavior_not_show_correctness_side_effect(
+            page_access_mode: FlowPageAccessMode,
+            session_in_progress: bool,
+            answer_was_graded: bool,
+            generates_grade: bool,
+            is_unenrolled_session: bool,
+            viewing_prior_version: bool = False,
+        ):
+    behavior = get_page_behavior(
+        page_access_mode, session_in_progress, answer_was_graded,
+        generates_grade, is_unenrolled_session, viewing_prior_version)
+    return replace(behavior, show_correctness=False)
 
 
 class InlineMultiQuestionTest(SingleCoursePageSandboxTestBaseMixin, TestCase):

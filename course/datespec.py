@@ -36,15 +36,16 @@ from typing import (
     TypeAlias,
     cast,
 )
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.utils.timezone import now
-from django.utils.translation import gettext as _
 from pydantic import ValidationInfo, model_serializer, model_validator
 from typing_extensions import override
 
 from course.validation import content_dataclass, get_validation_context
+from relate.translation import gettext as _
 
 
 if TYPE_CHECKING:
@@ -60,6 +61,10 @@ DATE_RE = re.compile(r"^([0-9]+)\-([01][0-9])\-([0-3][0-9])$")
 TRAILING_NUMERAL_RE = re.compile(r"^(.*)\s+([0-9]+)$")
 
 END_PREFIX = "end:"
+
+
+def _server_timezone() -> ZoneInfo:
+    return ZoneInfo(settings.TIME_ZONE if settings.configured else "UTC")
 
 
 class InvalidDatespec(ValueError):
@@ -110,10 +115,7 @@ class AtTimePostprocessor(DatespecPostprocessor):
 
     @override
     def apply(self, dtm: datetime.datetime) -> datetime.datetime:
-        from zoneinfo import ZoneInfo
-        server_tz = ZoneInfo(settings.TIME_ZONE)
-
-        return dtm.astimezone(server_tz).replace(
+        return dtm.astimezone(_server_timezone()).replace(
                     hour=self.hour,
                     minute=self.minute,
                     second=self.second)
@@ -168,17 +170,16 @@ DATESPEC_POSTPROCESSORS: list[type[DatespecPostprocessor]] = [
         ]
 
 
-def parse_date_spec(
+def parse_date_spec_or_none(
         course: Course | None,
         datespec: str | datetime.date | datetime.datetime,
         vctx: ValidationContext | None = None,
-        ) -> datetime.datetime:
+        ) -> datetime.datetime | None:
     orig_datespec = datespec
 
     def localize_if_needed(d: datetime.datetime) -> datetime.datetime:
         if d.tzinfo is None:
-            from relate.utils import localize_datetime
-            return localize_datetime(d)
+            return d.replace(tzinfo=_server_timezone())
         else:
             return d
 
@@ -247,7 +248,7 @@ def parse_date_spec(
         raise ValueError(_("expected an identifier, got: '{}'").format(event_kind))
 
     if course is None:
-        return now()
+        return None
 
     from course.models import Event
 
@@ -261,10 +262,10 @@ def parse_date_spec(
         if vctx is not None:
             vctx.add_warning(
                     _("Unrecognized date/time specification: '%s' "
-                    "(interpreted as 'now'). "
+                    "(possibly interpreted as 'now'). "
                     "You should add an event with this name.")
                     % orig_datespec)
-        return now()
+        return None
 
     if is_end:
         if event_obj.end_time is not None:
@@ -280,6 +281,15 @@ def parse_date_spec(
         result = event_obj.time
 
     return apply_postprocs(result)
+
+
+def parse_date_spec(
+        course: Course | None,
+        datespec: str | datetime.date | datetime.datetime,
+        vctx: ValidationContext | None = None,
+        ) -> datetime.datetime:
+    result = parse_date_spec_or_none(course, datespec, vctx)
+    return now() if result is None else result
 
 # }}}
 
@@ -298,12 +308,12 @@ class Datespec:
     def check_validity(cls, data: object, info: ValidationInfo) -> object:
         if isinstance(data, datetime.date | datetime.datetime):
             # This allows context-less creation of Datespecs in the tests
-            parse_date_spec(None, data, None)
+            parse_date_spec_or_none(None, data)
             return {"value": data}
 
         if isinstance(data, str | datetime.date | datetime.datetime):
             vctx = get_validation_context(info)
-            parse_date_spec(vctx.course, data, vctx)
+            parse_date_spec_or_none(vctx.course, data, vctx)
             return {"value": data}
 
         return data

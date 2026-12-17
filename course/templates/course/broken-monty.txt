@@ -1,0 +1,23 @@
+{% load i18n %}
+{% autoescape off %}
+{% blocktrans with course_identifier=course.identifier %}
+Hi there,
+
+This message was sent from {{ site }} at {{ time }}.
+
+Bad news! Monty code in '{{ course_identifier }}' just failed to execute.
+
+The failing rule ({{ location }}):
+---------------------------------------------------------------------------
+{{ source }}
+---------------------------------------------------------------------------
+
+failed with the following error:
+{{ error_message }}
+
+{% endblocktrans %}
+
+- {{ relate_site_name }}
+
+
+{% endautoescape %}

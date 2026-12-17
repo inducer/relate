@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from course.datespec import Datespec
-
 
 __copyright__ = "Copyright (C) 2018 Dong Zhuang"
 
@@ -27,6 +25,7 @@ THE SOFTWARE.
 
 import itertools
 import unittest
+from dataclasses import replace
 
 import pytest
 from django import http
@@ -41,15 +40,19 @@ from django.utils.timezone import now, timedelta
 from course import constants, flow, models
 from course.constants import (
     SESSION_LOCKED_TO_FLOW_PK,
-    FlowPermission as FPerm,
     GradeAggregationStrategy as GAStrategy,
 )
 from course.content import (
     FlowSessionStartMode,
     flow_desc_ta,
 )
+from course.datespec import Datespec
 from course.repo import EmptyRepo
-from course.utils import FlowSessionGradingModeWithFlowLevelInfo
+from course.utils import (
+    FlowPageAccessMode,
+    FlowSessionAccessMode,
+    FlowSessionGradingModeWithFlowLevelInfo,
+)
 from course.validation import ValidationContext
 from relate.utils import StyledForm
 from tests import factories
@@ -63,11 +66,25 @@ from tests.constants import QUIZ_FLOW_ID
 from tests.utils import mock
 
 
-def get_flow_permissions_list(excluded=None):
-    if not isinstance(excluded, list):
-        excluded = [excluded]
-    all_flow_permissions = dict(constants.FLOW_PERMISSION_CHOICES).keys()
-    return [fp for fp in all_flow_permissions if fp not in excluded]
+_SESSION_ACCESS = FlowSessionAccessMode(
+    may_view=True,
+    may_end=False,
+    show_flow_grade=True,
+    may_set_rollover_expiration_mode=False,
+    lock_down_as_exam_session=False,
+    show_session_time=False,
+)
+
+_PAGE_ACCESS = FlowPageAccessMode(
+    may_view=True,
+    may_submit=False,
+    will_receive_feedback=False,
+    show_correctness=False,
+    show_feedback=False,
+    show_answer=False,
+    may_send_email=False,
+    show_point_count=True,
+)
 
 
 # {{{ test flow.adjust_flow_session_page_data
@@ -281,7 +298,7 @@ class StartFlowTest(CoursesTestMixinBase, unittest.TestCase):
 
         session_start_rule = FlowSessionStartMode(
             may_start_new_session=True,
-            may_list_existing_sessions=True,
+            session_list_ids=[],
             tag_session="my_tag",
             default_expiration_mode=constants.FlowSessionExpirationMode.roll_over)
 
@@ -329,7 +346,7 @@ class StartFlowTest(CoursesTestMixinBase, unittest.TestCase):
         # no exp_mode
         session_start_rule = FlowSessionStartMode(
             may_start_new_session=True,
-            may_list_existing_sessions=True,
+            session_list_ids=[],
             )
 
         # flow_desc no rules
@@ -372,7 +389,7 @@ class StartFlowTest(CoursesTestMixinBase, unittest.TestCase):
         # no exp_mode
         session_start_rule = FlowSessionStartMode(
             may_start_new_session=True,
-            may_list_existing_sessions=True,
+            session_list_ids=[],
             )
 
         vctx = ValidationContext(EmptyRepo(), b"norev")
@@ -1285,8 +1302,7 @@ class FinishFlowSessionViewTest(HackRepoMixin,
         with mock.patch(
                 "course.utils.get_session_access_mode") as mock_get_arule:
             mock_get_arule.return_value = (
-                self.get_hacked_session_access_rule(
-                    permissions=[FPerm.end_session]))
+                self.get_hacked_session_access_rule(may_view=False))
 
             # fail for get
             resp = self.client.get(self.get_finish_flow_session_view_url())
@@ -1300,8 +1316,7 @@ class FinishFlowSessionViewTest(HackRepoMixin,
         with mock.patch(
                 "course.utils.get_session_access_mode") as mock_get_arule:
             mock_get_arule.return_value = (
-                self.get_hacked_session_access_rule(
-                    permissions=[FPerm.view]))
+                self.get_hacked_session_access_rule(may_end=False))
 
             resp = self.end_flow()
             self.assertEqual(resp.status_code, 403)
@@ -1507,8 +1522,7 @@ class FinishFlowSessionViewTest(HackRepoMixin,
             # This has to be done, or we won't be able to end the flow session,
             # though the session doesn't need to be ended.
             mock_get_arule.return_value = (
-                self.get_hacked_session_access_rule(
-                    permissions=[FPerm.view, FPerm.end_session]))
+                self.get_hacked_session_access_rule())
             resp = self.start_flow(flow_id="001-linalg-recap")
             self.assertEqual(resp.status_code, 302)
             resp = self.end_flow()
@@ -1521,10 +1535,7 @@ class FinishFlowSessionViewTest(HackRepoMixin,
             # This has to be done, or we won't be able to end the flow session,
             # though the session doesn't need to be ended.
             mock_get_arule.return_value = (
-                self.get_hacked_session_access_rule(
-                    permissions=[
-                        FPerm.view, FPerm.end_session,
-                        FPerm.cannot_see_flow_result]))
+                self.get_hacked_session_access_rule(show_flow_grade=False))
             resp = self.end_flow()
             self.assertEqual(resp.status_code, 200)
             self.assertTemplateUsed(resp, "course/flow-completion-grade.html")
@@ -1856,7 +1867,7 @@ class ExpireFlowSessionTest(SingleCourseTestMixin, TestCase):
             FlowSessionStartMode(
                 tag_session="roll_over_tag",
                 may_start_new_session=False,
-                may_list_existing_sessions=False,
+                session_list_ids=[],
             ))
 
         grading_rule = FlowSessionGradingModeWithFlowLevelInfo(
@@ -2946,38 +2957,14 @@ class RecalculateSessionGradeTest(SingleCourseTestMixin, TestCase):
                 "respect_preview"])
 
 
-@pytest.mark.django_db
-class LockDownIfNeededTest(unittest.TestCase):
-    # test flow.lock_down_if_needed
-    def setUp(self):
-        super().setUp()
-        self.flow_session = mock.MagicMock()
-        self.flow_session.id = 1
-        self.flow_session.pk = 1
-        self.request = mock.MagicMock()
-        self.request.session = {}
+class LockSessionToFlowTest(unittest.TestCase):
+    def test_sets_locked_session(self):
+        flow_session = mock.MagicMock(pk=1)
+        request = mock.MagicMock(session={})
 
-        def remove_all_course():
-            for course in models.Course.objects.all():
-                course.delete()
+        flow.lock_session_to_flow(request, flow_session)
 
-        self.addCleanup(remove_all_course)
-
-    def test_no_lock_down_as_exam_session_flow_permission(self):
-        flow_permissions = ["other_flow_permission"]
-        flow.lock_down_if_needed(self.request, flow_permissions, self.flow_session)
-
-        self.assertIsNone(self.request.session.get(SESSION_LOCKED_TO_FLOW_PK))
-
-    def test_has_lock_down_as_exam_session_flow_permission(self):
-        flow_permissions = [FPerm.lock_down_as_exam_session,
-                            "other_flow_permission"]
-        flow.lock_down_if_needed(self.request, flow_permissions, self.flow_session)
-
-        self.assertEqual(
-            self.request.session.get(SESSION_LOCKED_TO_FLOW_PK),
-            self.flow_session.pk
-        )
+        self.assertEqual(request.session[SESSION_LOCKED_TO_FLOW_PK], flow_session.pk)
 
 
 class ViewStartFlowTest(SingleCourseTestMixin, TestCase):
@@ -2996,8 +2983,16 @@ class ViewStartFlowTest(SingleCourseTestMixin, TestCase):
         self.mock_flow_context = fake_flow_context.start()
         self.fctx = mock.MagicMock()
         self.fctx.flow_id = self.flow_id
-        self.fctx.flow_desc = {
-            "title": "test page title", "description_html": "foo bar"}
+        vctx = ValidationContext(EmptyRepo(), b"norev")
+        self.fctx.flow_desc = flow_desc_ta.validate_python({
+                "title": "",
+                "description": "",
+                "pages": [{"type": "Page", "id": "mypage", "content": "# Yo"}],
+                "rules": {
+                    "grade_identifier": None,
+                    "grade_aggregation_strategy": GAStrategy.use_earliest,
+                    },
+                }, context=vctx)
         self.mock_flow_context.return_value = self.fctx
         self.addCleanup(fake_flow_context.stop)
 
@@ -3021,8 +3016,6 @@ class ViewStartFlowTest(SingleCourseTestMixin, TestCase):
             "course.utils.get_session_grading_mode")
         self.mock_get_session_grading_rule = fake_get_session_grading_rule.start()
         self.addCleanup(fake_get_session_grading_rule.stop)
-
-    default_session_access_rule = {"permissions": []}
 
     def get_test_flow_session(self, **kwargs):
         defaults = {"course": self.course,
@@ -3065,8 +3058,6 @@ class ViewStartFlowTest(SingleCourseTestMixin, TestCase):
             self.assertEqual(len(past_sessions_and_properties), 0)
 
     def test_get_may_list_existing_sessions(self):
-        session_start_rule = self.get_hacked_session_start_rule()
-
         # create 2 session with different access_rule and grading_rule
         fs1 = self.get_test_flow_session(in_progress=False,
                                          start_time=now() - timedelta(days=3))
@@ -3074,17 +3065,19 @@ class ViewStartFlowTest(SingleCourseTestMixin, TestCase):
                                          start_time=now() - timedelta(days=2),
                                          completion_time=None)
 
-        access_rule_for_session1 = self.get_hacked_session_access_rule(
-            permissions=[FPerm.cannot_see_flow_result]
+        session_start_rule = self.get_hacked_session_start_rule(
+            session_list_ids=[
+                sess.id for sess in models.FlowSession.objects.filter(
+                    participation=self.student_participation,
+                    flow_id=self.flow_id,
+                ).order_by("start_time")
+            ]
         )
 
-        access_rule_for_session2 = self.get_hacked_session_access_rule(
-            permissions=[
-                FPerm.view,
-                FPerm.submit_answer,
-                FPerm.end_session,
-                FPerm.see_answer_after_submission]
-        )
+        access_rule_for_session1 = self.get_hacked_session_access_rule(
+            may_view=False, may_end=False, show_flow_grade=False)
+
+        access_rule_for_session2 = self.get_hacked_session_access_rule()
 
         grading_rule_for_session1 = self.get_hacked_session_grading_rule(
             due=None, max_points=10
@@ -3134,7 +3127,6 @@ class ViewStartFlowTest(SingleCourseTestMixin, TestCase):
     def test_get_not_may_list_existing_sessions(self):
         session_start_rule = self.get_hacked_session_start_rule(
             may_start_new_session=False,
-            may_list_existing_sessions=False,
         )
 
         # create 2 session with different access_rule and grading_rule
@@ -3181,8 +3173,16 @@ class PostStartFlowTest(SingleCourseTestMixin, TestCase):
         self.mock_flow_context = fake_flow_context.start()
         self.fctx = mock.MagicMock()
         self.fctx.flow_id = self.flow_id
-        self.fctx.flow_desc = {
-            "title": "test page title", "description_html": "foo bar"}
+        vctx = ValidationContext(EmptyRepo(), b"norev")
+        self.fctx.flow_desc = flow_desc_ta.validate_python({
+                "title": "",
+                "description": "",
+                "pages": [{"type": "Page", "id": "mypage", "content": "# Yo"}],
+                "rules": {
+                    "grade_identifier": None,
+                    "grade_aggregation_strategy": GAStrategy.use_earliest,
+                    },
+                }, context=vctx)
         self.mock_flow_context.return_value = self.fctx
         self.addCleanup(fake_flow_context.stop)
 
@@ -3196,16 +3196,15 @@ class PostStartFlowTest(SingleCourseTestMixin, TestCase):
         self.mock_get_session_access_mode = fake_get_session_access_mode.start()
         self.addCleanup(fake_get_session_access_mode.stop)
 
-        fake_lock_down_if_needed = mock.patch(
-            "course.flow.lock_down_if_needed")
-        self.mock_lock_down_if_needed = fake_lock_down_if_needed.start()
-        self.addCleanup(fake_lock_down_if_needed.stop)
+        self.mock_get_session_access_mode.return_value = replace(
+            _SESSION_ACCESS, lock_down_as_exam_session=True)
+        fake_lock_session_to_flow = mock.patch("course.flow.lock_session_to_flow")
+        self.mock_lock_session_to_flow = fake_lock_session_to_flow.start()
+        self.addCleanup(fake_lock_session_to_flow.stop)
 
         fake_start_flow = mock.patch("course.flow.start_flow")
         self.mock_start_flow = fake_start_flow.start()
         self.addCleanup(fake_start_flow.stop)
-
-    default_session_access_rule = {"permissions": []}
 
     def test_cooldown_seconds_worked(self):
         with self.temporarily_switch_to_user(self.student_participation.user):
@@ -3225,7 +3224,7 @@ class PostStartFlowTest(SingleCourseTestMixin, TestCase):
             self.assertEqual(self.mock_start_flow.call_count, 0)
             self.assertEqual(self.mock_get_session_access_mode.call_count, 0)
             self.assertEqual(self.mock_get_login_exam_ticket.call_count, 1)
-            self.assertEqual(self.mock_lock_down_if_needed.call_count, 0)
+            self.mock_lock_session_to_flow.assert_not_called()
 
     def test_cooldown_seconds_dued(self):
         with self.temporarily_switch_to_user(self.student_participation.user):
@@ -3247,7 +3246,8 @@ class PostStartFlowTest(SingleCourseTestMixin, TestCase):
             self.assertEqual(self.mock_start_flow.call_count, 1)
             self.assertEqual(self.mock_get_session_access_mode.call_count, 1)
             self.assertEqual(self.mock_get_login_exam_ticket.call_count, 1)
-            self.assertEqual(self.mock_lock_down_if_needed.call_count, 1)
+            self.mock_lock_session_to_flow.assert_called_once_with(
+                mock.ANY, mock_session)
 
     def test_not_may_start(self):
         with self.temporarily_switch_to_user(self.student_participation.user):
@@ -3262,7 +3262,7 @@ class PostStartFlowTest(SingleCourseTestMixin, TestCase):
             self.assertEqual(self.mock_start_flow.call_count, 0)
             self.assertEqual(self.mock_get_session_access_mode.call_count, 0)
             self.assertEqual(self.mock_get_login_exam_ticket.call_count, 1)
-            self.assertEqual(self.mock_lock_down_if_needed.call_count, 0)
+            self.mock_lock_session_to_flow.assert_not_called()
 
     def test_start_session_for_anonymous(self):
         self.client.logout()
@@ -3283,7 +3283,7 @@ class PostStartFlowTest(SingleCourseTestMixin, TestCase):
         self.assertEqual(self.mock_start_flow.call_count, 1)
         self.assertEqual(self.mock_get_session_access_mode.call_count, 1)
         self.assertEqual(self.mock_get_login_exam_ticket.call_count, 1)
-        self.assertEqual(self.mock_lock_down_if_needed.call_count, 1)
+        self.mock_lock_session_to_flow.assert_called_once_with(mock.ANY, mock_session)
 
 
 class ViewResumeFlowTest(SingleCourseTestMixin, TestCase):
@@ -3307,14 +3307,15 @@ class ViewResumeFlowTest(SingleCourseTestMixin, TestCase):
         self.mock_get_login_exam_ticket = fake_get_login_exam_ticket.start()
         self.addCleanup(fake_get_login_exam_ticket.stop)
 
-        fake_lock_down_if_needed = mock.patch(
-            "course.flow.lock_down_if_needed")
-        self.mock_lock_down_if_needed = fake_lock_down_if_needed.start()
-        self.addCleanup(fake_lock_down_if_needed.stop)
+        fake_lock_session_to_flow = mock.patch("course.flow.lock_session_to_flow")
+        self.mock_lock_session_to_flow = fake_lock_session_to_flow.start()
+        self.addCleanup(fake_lock_session_to_flow.stop)
 
         fake_get_session_access_mode = mock.patch(
             "course.utils.get_session_access_mode")
         self.mock_get_session_access_mode = fake_get_session_access_mode.start()
+        self.mock_get_session_access_mode.return_value = replace(
+            _SESSION_ACCESS, lock_down_as_exam_session=True)
         self.addCleanup(fake_get_session_access_mode.stop)
 
     def test(self):
@@ -3346,7 +3347,7 @@ class ViewResumeFlowTest(SingleCourseTestMixin, TestCase):
             self.mock_get_session_access_mode.call_args[1]["login_exam_ticket"],
             faked_ticket)
 
-        self.assertEqual(self.mock_lock_down_if_needed.call_count, 1)
+        self.mock_lock_session_to_flow.assert_called_once_with(mock.ANY, fs)
 
 
 class GetAndCheckFlowSessionTest(SingleCourseTestMixin, TestCase):
@@ -3453,656 +3454,96 @@ class GetAndCheckFlowSessionTest(SingleCourseTestMixin, TestCase):
             student_session)
 
 
-class WillReceiveFeedbackTest(unittest.TestCase):
-    # test flow.will_receive_feedback
-    def test_false(self):
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list(
-                            excluded=[FPerm.see_correctness,
-                                      FPerm.see_answer_after_submission])]
-        combinations.append(([], False))
-
-        for permissions, will_receive in combinations:
-            with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                self.assertEqual(
-                    flow.will_receive_feedback(permissions),
-                    will_receive)
-
-    def test_true(self):
-        combinations = [
-            (frozenset([fp, FPerm.see_correctness]), True)
-            for fp in get_flow_permissions_list(
-                excluded=[FPerm.see_correctness])]
-
-        combinations2 = [
-            (frozenset([fp, FPerm.see_answer_after_submission]), True)
-            for fp in get_flow_permissions_list(
-                excluded=[FPerm.see_answer_after_submission])]
-        combinations.extend(combinations2)
-
-        for permissions, will_receive in combinations:
-            with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                self.assertEqual(
-                    flow.will_receive_feedback(permissions),
-                    will_receive)
-
-
-@pytest.mark.django_db
 class MaySendEmailAboutFlowPageTest(TestCase):
-    # test flow.may_send_email_about_flow_page
     @classmethod
-    def setUpClass(cls):
-        cls.course = course = factories.CourseFactory()
-        participation = factories.ParticipationFactory(course=course)
-        cls.fs = factories.FlowSessionFactory(
-            course=course, participation=participation)
-        cls.fs_no_participation_no_user = factories.FlowSessionFactory(
-            course=course, participation=None, user=None)
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.fs = factories.FlowSessionFactory()
+        cls.fs_no_participation = factories.FlowSessionFactory(
+            course=cls.fs.course, participation=None, user=cls.fs.user)
         cls.fs_no_user = factories.FlowSessionFactory(
-            course=course, participation=participation, user=None)
+            participation=cls.fs.participation, user=None)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.course.delete()
+    def test_false_when_page_disallows_email(self):
+        self.assertFalse(flow.may_send_email_about_flow_page(self.fs, _PAGE_ACCESS))
 
-    def test_false_has_no_send_email_about_flow_page_fperm(self):
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list(
-                            excluded=[FPerm.send_email_about_flow_page])]
-        combinations.append((frozenset([]), False))
-
-        for session in [self.fs, self.fs_no_user, self.fs_no_participation_no_user]:
-            for permissions, may_send in combinations:
-                with self.subTest(session=session.pk,
-                        permissions=sorted(str(p) for p in permissions)):
-                    self.assertEqual(
-                        flow.may_send_email_about_flow_page(session, permissions),
-                        may_send)
-
-    def test_false_flow_session_has_no_participation_or_no_user(self):
-        combinations = [
-            (frozenset([fp, FPerm.send_email_about_flow_page]), False)
-            for fp in get_flow_permissions_list(
-                excluded=[FPerm.send_email_about_flow_page])]
-
-        for session in [self.fs_no_user, self.fs_no_participation_no_user]:
-            for permissions, may_send in combinations:
-                with self.subTest(session=session.pk,
-                        permissions=sorted(str(p) for p in permissions)):
-                    self.assertEqual(
-                        flow.may_send_email_about_flow_page(session, permissions),
-                        may_send)
+    def test_false_when_session_has_no_participation_or_no_user(self):
+        mode = replace(_PAGE_ACCESS, may_send_email=True)
+        for session in (self.fs_no_user, self.fs_no_participation):
+            with self.subTest(session=session.pk):
+                self.assertFalse(flow.may_send_email_about_flow_page(session, mode))
 
     def test_true(self):
-        combinations = [
-            (frozenset([fp, FPerm.send_email_about_flow_page]), True)
-            for fp in get_flow_permissions_list(
-                excluded=[FPerm.send_email_about_flow_page])]
-        combinations.append((frozenset([FPerm.send_email_about_flow_page]), True))
-
-        for permissions, may_send in combinations:
-            with self.subTest(session=self.fs.pk,
-                    permissions=sorted(str(p) for p in permissions)):
-                self.assertEqual(
-                    flow.may_send_email_about_flow_page(self.fs, permissions),
-                    may_send)
+        mode = replace(_PAGE_ACCESS, may_send_email=True)
+        self.assertTrue(flow.may_send_email_about_flow_page(self.fs, mode))
 
 
 class GetPageBehaviorTest(unittest.TestCase):
-    # test flow.get_page_behavior
-    def setUp(self):
-        self.page = mock.MagicMock()
-
-    def assertShowCorrectness(self, behavior, perms, show=True):  # ruff:ignore[invalid-function-name]
-        self.assertEqual(
-            behavior.show_correctness, show,
-            "behavior.show_correctness unexpected to be {} with {}"
-            .format(not show, ", ".join(perms)))
-
-    def assertShowAnswer(self, behavior, perms, show=True):  # ruff:ignore[invalid-function-name]
-        self.assertEqual(behavior.show_answer, show,
-                         "behavior.show_answer unexpected to be {} with {}"
-                         .format(not show, ", ".join(perms)))
-
-    def assertMayChangeAnswer(self, behavior, perms, may_change=True):  # ruff:ignore[invalid-function-name]
-        self.assertEqual(behavior.may_change_answer, may_change,
-                         "behavior.may_change_answer unexpected to be {} with {}"
-                         .format(not may_change, ", ".join(perms)))
-
-    def test_show_correctness1(self):
-        # not expects_answer
-        self.page.expects_answer.return_value = False
-
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list()]
-        combinations.append(([], False))
-
-        params = list(itertools.product([True, False], repeat=5))
-
-        for p in params:
-            (session_in_progress, answer_was_graded, generate_grade,
-             is_unenrooled_session, viewing_prior_version) = p
-            for permissions, show in combinations:
-                with self.subTest(
-                        permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=session_in_progress,
-                        answer_was_graded=answer_was_graded,
-                        generates_grade=generate_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                        viewing_prior_version=viewing_prior_version,
-                    )
-                self.assertShowCorrectness(behavior, permissions, show)
-
-    def test_show_correctness2(self):
-        # expects_answer, answer_was_graded
-        self.page.expects_answer.return_value = True
-
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list(
-                            excluded=FPerm.see_correctness)]
-        combinations.extend((([], False), (frozenset([FPerm.see_correctness]), True)))
-
-        params = list(itertools.product([True, False], repeat=4))
-
-        for p in params:
-            (session_in_progress, generate_grade,
-             is_unenrooled_session, viewing_prior_version) = p
-
-            for permissions, show in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=session_in_progress,
-                        answer_was_graded=True,
-                        generates_grade=generate_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                        viewing_prior_version=viewing_prior_version,
-                    )
-                self.assertShowCorrectness(behavior, permissions, show)
-
-    def test_show_correctness3(self):
-        # expects_answer, answer was NOT graded
-        self.page.expects_answer.return_value = True
-
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list()]
-        combinations.append(([], False))
-
-        params = list(itertools.product([True, False], repeat=4))
-
-        for p in params:
-            (session_in_progress, generate_grade,
-             is_unenrooled_session, viewing_prior_version) = p
-
-            for permissions, show in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=session_in_progress,
-                        answer_was_graded=False,
-                        generates_grade=generate_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                        viewing_prior_version=viewing_prior_version,
-                    )
-                self.assertShowCorrectness(behavior, permissions, show)
-
-    def test_show_answer1(self):
-        # not expects_answer
-        self.page.expects_answer.return_value = False
-
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list(
-                            excluded=[
-                                FPerm.see_answer_before_submission,
-                                FPerm.see_answer_after_submission])]
-        combinations.extend((
-                ([], False),
-                (frozenset([FPerm.see_answer_before_submission]), True),
-                (frozenset([FPerm.see_answer_after_submission]), True),
-                (frozenset([FPerm.see_answer_after_submission,
-                           FPerm.see_answer_before_submission]), True)))
-
-        params = list(itertools.product([True, False], repeat=5))
-
-        for p in params:
-            (session_in_progress, generate_grade, answer_was_graded,
-             is_unenrooled_session, viewing_prior_version) = p
-
-            for permissions, show in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=session_in_progress,
-                        answer_was_graded=answer_was_graded,
-                        generates_grade=generate_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                        viewing_prior_version=viewing_prior_version,
-                    )
-                    self.assertShowAnswer(behavior, permissions, show)
-
-    def test_show_answer2(self):
-        # expects_answer, answer was NOT graded
-        self.page.expects_answer.return_value = True
-
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list(
-                            excluded=[
-                                FPerm.see_answer_before_submission])]
-        combinations.extend((
-                    ([], False),
-                    (frozenset([FPerm.see_answer_before_submission]), True)))
-
-        params = list(itertools.product([True, False], repeat=4))
-
-        for p in params:
-            (session_in_progress, generate_grade,
-             is_unenrooled_session, viewing_prior_version) = p
-
-            for permissions, show in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=session_in_progress,
-                        answer_was_graded=False,
-                        generates_grade=generate_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                        viewing_prior_version=viewing_prior_version,
-                    )
-                    self.assertShowAnswer(behavior, permissions, show)
-
-    def test_show_answer3(self):
-        # expects_answer, answer was graded, session not in progress
-
-        self.page.expects_answer.return_value = True
-
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list(
-                            excluded=[
-                                FPerm.see_answer_before_submission,
-                                FPerm.see_answer_after_submission])]
-        combinations.append(([], False))
-
-        # when session not in_progress, see_answer_after_submission dominates
-        combinations.extend(
-            [(frozenset([fp, FPerm.see_answer_after_submission]), True)
-             for fp in get_flow_permissions_list(
-                excluded=FPerm.see_answer_after_submission)])
-
-        combinations.extend((
-                    (frozenset([FPerm.see_answer_before_submission]), True),
-                    (frozenset([FPerm.see_answer_after_submission]), True)))
-
-        # see_answer_before_submission also dominates
-        combinations.extend(
-            [(frozenset([fp, FPerm.see_answer_before_submission]), True)
-             for fp in get_flow_permissions_list(
-                excluded=FPerm.see_answer_before_submission)])
-
-        params = list(itertools.product([True, False], repeat=3))
-
-        for p in params:
-            (generate_grade, is_unenrooled_session, viewing_prior_version) = p
-
-            for permissions, show in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=False,
-                        answer_was_graded=True,
-                        generates_grade=generate_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                        viewing_prior_version=viewing_prior_version,
-                    )
-                    self.assertShowAnswer(behavior, permissions, show)
-
-    def test_show_answer4(self):
-        # expects_answer, answer was graded, session in progress
-
-        self.page.expects_answer.return_value = True
-
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list(
-                            excluded=[
-                                FPerm.see_answer_before_submission,
-                                FPerm.see_answer_after_submission])]
-        combinations.extend((
-                ([], False),
-                (frozenset([FPerm.see_answer_before_submission]), True),
-                (frozenset([FPerm.see_answer_after_submission]), True)))
-
-        # if see_answer_before_submission dominate not present,
-        # change_answer dominates
-        combinations.extend(
-            [(frozenset([fp, FPerm.change_answer]), False) for fp in
-             get_flow_permissions_list(
-                 excluded=FPerm.see_answer_before_submission)])
-
-        # see_answer_before_submission dominates
-        combinations.extend(
-            [(frozenset([fp, FPerm.see_answer_before_submission]), True)
-             for fp in get_flow_permissions_list(
-                excluded=FPerm.see_answer_before_submission)])
-
-        params = list(itertools.product([True, False], repeat=3))
-
-        for p in params:
-            (generate_grade, is_unenrooled_session, viewing_prior_version) = p
-
-            for permissions, show in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=True,
-                        answer_was_graded=True,
-                        generates_grade=generate_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                        viewing_prior_version=viewing_prior_version,
-                    )
-                    self.assertShowAnswer(behavior, permissions, show)
-
-    def test_may_change_answer1(self):
-        # viewing_prior_version dominates
-
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list()]
-
-        params = list(itertools.product([True, False], repeat=5))
-
-        for p in params:
-            (self.page.expects_answer.return_value,
-             session_in_progress, answer_was_graded,
-             generates_grade,
-             is_unenrooled_session) = p
-
-            for permissions, may_change in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=session_in_progress,
-                        answer_was_graded=answer_was_graded,
-                        generates_grade=generates_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                        viewing_prior_version=True,
-                    )
-                    self.assertMayChangeAnswer(behavior, permissions, may_change)
-
-    def test_may_change_answer2(self):
-        # session_in_progress dominates
-
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list()]
-
-        params = list(itertools.product([True, False], repeat=4))
-
-        for p in params:
-            (self.page.expects_answer.return_value,
-             answer_was_graded, generates_grade,
-             is_unenrooled_session) = p
-
-            for permissions, may_change in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=False,
-                        answer_was_graded=answer_was_graded,
-                        generates_grade=generates_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                    )
-                    self.assertMayChangeAnswer(behavior, permissions, may_change)
-
-    def test_may_change_answer3(self):
-        # no submit_answer dominates
-
-        combinations = [(frozenset([fp]), False)
-                        for fp in get_flow_permissions_list(
-                excluded=FPerm.submit_answer)]
-
-        params = list(itertools.product([True, False], repeat=5))
-
-        for p in params:
-            (self.page.expects_answer.return_value,
-             session_in_progress, answer_was_graded,
-             generates_grade,
-             is_unenrooled_session) = p
-
-            for permissions, may_change in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=session_in_progress,
-                        answer_was_graded=answer_was_graded,
-                        generates_grade=generates_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                    )
-                    self.assertMayChangeAnswer(behavior, permissions, may_change)
-
-    def test_may_change_answer4(self):
-        # not answer_was_graded or (flow_permission.change_answer in permissions)
-
-        combinations = [(frozenset([fp, FPerm.submit_answer]), False)
-                        for fp in get_flow_permissions_list(
-                excluded=FPerm.change_answer)]
-
-        params = list(itertools.product([True, False], repeat=4))
-
-        for p in params:
-            (self.page.expects_answer.return_value,
-             session_in_progress, generates_grade, is_unenrooled_session) = p
-
-            for permissions, may_change in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=session_in_progress,
-                        answer_was_graded=True,
-                        generates_grade=generates_grade,
-                        is_unenrolled_session=is_unenrooled_session,
-                    )
-                    self.assertMayChangeAnswer(behavior, permissions, may_change)
-
-    def test_may_change_answer6(self):
-        # generates_grade and not is_unenrolled_session or (not generates_grade)
-
-        combinations = [
-            (frozenset([fp, FPerm.submit_answer, FPerm.change_answer]), False)
-            for fp in get_flow_permissions_list()]
-
-        params = list(itertools.product([True, False], repeat=1))
-
-        for p in params:
-            (self.page.expects_answer.return_value) = p
-
-            for permissions, may_change in combinations:
-                with self.subTest(permissions=sorted(str(p) for p in permissions)):
-                    behavior = flow.get_page_behavior(
-                        self.page,
-                        permissions=permissions,
-                        session_in_progress=True,
-                        answer_was_graded=False,
-                        generates_grade=True,
-                        is_unenrolled_session=True,
-                    )
-                    self.assertMayChangeAnswer(behavior, permissions, may_change)
-
-    def test_may_change_answer7(self):
-        # cases that may_change_answer
-        from collections import namedtuple
-        Conf = namedtuple(
-            "Conf", [
-                "extra_fperms",
-                "answer_was_graded",
-                "generates_grade",
-                "is_unenrolled_session",
-            ]
-        )
-
-        confs = (
-            Conf([], False, False, True),
-            Conf([], False, False, False),
-            Conf([FPerm.change_answer], True, False, True),
-            Conf([FPerm.change_answer], True, False, False),
-            Conf([FPerm.change_answer], False, False, True),
-            Conf([FPerm.change_answer], False, False, False),
-        )
-
-        params = list(itertools.product([True, False], repeat=1))
-
-        for conf in confs:
-            combinations = []
-            for fp in get_flow_permissions_list():
-                fperms = [fp, FPerm.submit_answer]
-                if conf.extra_fperms:
-                    fperms.extend(conf.extra_fperms)
-
-                combinations.append((frozenset(fperms), True))
-
-                for p in params:
-                    (self.page.expects_answer.return_value) = p
-
-                for permissions, may_change in combinations:
-                    with self.subTest(
-                            permissions=sorted(str(p) for p in permissions),
-                            answer_was_graded=conf.answer_was_graded,
-                            generates_grade=conf.generates_grade,
-                            is_unenrolled_session=conf.is_unenrolled_session):
-                        behavior = flow.get_page_behavior(
-                            self.page,
-                            permissions=permissions,
-                            session_in_progress=True,
-                            answer_was_graded=conf.answer_was_graded,
-                            generates_grade=conf.generates_grade,
-                            is_unenrolled_session=conf.is_unenrolled_session,
-                        )
-                        self.assertMayChangeAnswer(behavior, permissions, may_change)
+    def test_display_options(self):
+        for graded, correctness, feedback, answer in itertools.product(
+                (False, True), repeat=4):
+            with self.subTest(graded=graded, correctness=correctness,
+                              feedback=feedback, answer=answer):
+                mode = replace(_PAGE_ACCESS, show_correctness=correctness,
+                               show_feedback=feedback, show_answer=answer)
+                behavior = flow.get_page_behavior(
+                    mode, session_in_progress=True, answer_was_graded=graded,
+                    generates_grade=True, is_unenrolled_session=False)
+
+                self.assertEqual(behavior.show_correctness, graded and correctness)
+                self.assertEqual(behavior.show_feedback, graded and feedback)
+                self.assertEqual(behavior.show_answer, answer)
+
+    def test_may_change_answer(self):
+        for may_submit, in_progress, prior, graded, generates, unenrolled in (
+                itertools.product((False, True), repeat=6)):
+            with self.subTest(may_submit=may_submit, in_progress=in_progress,
+                              prior=prior, graded=graded, generates=generates,
+                              unenrolled=unenrolled):
+                behavior = flow.get_page_behavior(
+                    replace(_PAGE_ACCESS, may_submit=may_submit),
+                    session_in_progress=in_progress, answer_was_graded=graded,
+                    generates_grade=generates, is_unenrolled_session=unenrolled,
+                    viewing_prior_version=prior)
+
+                self.assertEqual(behavior.may_change_answer, all((
+                    may_submit, in_progress, not prior, not (generates and unenrolled),
+                )))
 
 
 class AddButtonsToFormTest(unittest.TestCase):
-    # test flow.add_buttons_to_form
-    def setUp(self):
-        super().setUp()
-        self.flow_session = mock.MagicMock()
-        self.fpctx = mock.MagicMock()
-
-        fake_will_receive_feedback = mock.patch("course.flow.will_receive_feedback")
-        self.mock_will_receive_feedback = fake_will_receive_feedback.start()
-        self.addCleanup(fake_will_receive_feedback.stop)
-
-    def fake_flow_session_page_count(self, count):
-        self.flow_session.page_count = count
-
-    def fake_fpctx_page_data_page_ordinal(self, ordinal):
-        self.fpctx.page_data.page_ordinal = ordinal
-
-    def get_form_submit_inputs(self, form):
+    def get_buttons(self, mode: FlowPageAccessMode, page_ordinal: int):
         from crispy_forms.layout import Submit
-        inputs = [
-            (input.name, input.value) for input in form.helper.inputs
-            if isinstance(input, Submit)
-        ]
-        names = list(dict(inputs).keys())
-        values = list(dict(inputs).values())
-        return names, values
 
-    def test_add_save_button_by_default(self):
-        class MyForm(StyledForm):
-            pass
-
-        form = MyForm()
-
-        self.mock_will_receive_feedback.return_value = True
-        flow.add_buttons_to_form(form, self.fpctx, self.flow_session, frozenset())
-
-        names, values = self.get_form_submit_inputs(form)
-        self.assertIn("save", names)
-        self.assertIn("submit", names)
-        self.assertIn("Submit final answer", values)
-
-    def test_add_submit_answer_for_feedback_button(self):
+        flow_session = mock.MagicMock(page_count=3)
+        fpctx = mock.MagicMock()
+        fpctx.page_data.page_ordinal = page_ordinal
         form = StyledForm()
+        flow.add_buttons_to_form(form, fpctx, flow_session, mode)
+        return {
+            button.name: button for button in form.helper.inputs
+            if isinstance(button, Submit)
+        }
 
-        self.mock_will_receive_feedback.return_value = True
-        flow.add_buttons_to_form(
-            form, self.fpctx, self.flow_session, frozenset([FPerm.change_answer]))
+    def test_add_submit_button_with_feedback(self):
+        mode = replace(_PAGE_ACCESS, will_receive_feedback=True)
+        buttons = self.get_buttons(mode, page_ordinal=1)
+        self.assertEqual(set(buttons), {"save", "submit"})
+        self.assertEqual(buttons["submit"].value, "Submit answer")
 
-        names, values = self.get_form_submit_inputs(form)
-        self.assertIn("submit", names)
-        self.assertIn("Submit answer for feedback", values)
+    def test_add_submit_message(self):
+        message = "You may change your answer after submission."
+        mode = replace(_PAGE_ACCESS, will_receive_feedback=True, submit_message=message)
+        buttons = self.get_buttons(mode, page_ordinal=1)
+        self.assertIn(f'title="{message}"', buttons["submit"].flat_attrs)
 
-    def test_not_add_submit_answer_for_feedback_button(self):
+    def test_add_save_and_next_without_feedback(self):
+        buttons = self.get_buttons(_PAGE_ACCESS, page_ordinal=1)
+        self.assertEqual(set(buttons), {"save", "save_and_next"})
 
-        self.mock_will_receive_feedback.return_value = True
-        combinations = [(frozenset([fp]), False) for fp in
-                        get_flow_permissions_list(excluded=FPerm.change_answer)]
-        combinations.append(([], False))
-
-        form = StyledForm()
-        for permissions, _show in combinations:
-            with self.subTest(
-                    permissions=sorted(str(p) for p in permissions)):
-                flow.add_buttons_to_form(
-                    form, self.fpctx, self.flow_session, permissions)
-
-            _names, values = self.get_form_submit_inputs(form)
-            self.assertNotIn("Submit answer for feedback", values)
-
-    def test_add_save_and_next(self):
-
-        self.mock_will_receive_feedback.return_value = False
-
-        combinations = [(frozenset([fp]), True) for fp in
-                        get_flow_permissions_list()]
-        combinations.append(([], True))
-
-        self.fake_flow_session_page_count(3)
-        self.fake_fpctx_page_data_page_ordinal(1)
-
-        form = StyledForm()
-        for permissions, _show in combinations:
-            with self.subTest(
-                    permissions=sorted(str(p) for p in permissions)):
-                flow.add_buttons_to_form(
-                    form, self.fpctx, self.flow_session, permissions)
-
-            names, _values = self.get_form_submit_inputs(form)
-            self.assertIn("save_and_next", names)
-            self.assertNotIn("submit", names)
-            self.assertNotIn("save_and_finish", names)
-
-    def test_add_save_and_finish(self):
-
-        self.mock_will_receive_feedback.return_value = False
-
-        combinations = [(frozenset([fp]), True) for fp in
-                        get_flow_permissions_list()]
-        combinations.append(([], True))
-
-        self.fake_flow_session_page_count(3)
-        self.fake_fpctx_page_data_page_ordinal(2)
-
-        form = StyledForm()
-        for permissions, _show in combinations:
-            with self.subTest(
-                    permissions=sorted(str(p) for p in permissions)):
-                flow.add_buttons_to_form(
-                    form, self.fpctx, self.flow_session, permissions)
-
-            names, _values = self.get_form_submit_inputs(form)
-            self.assertNotIn("save_and_next", names)
-            self.assertNotIn("submit", names)
-            self.assertIn("save_and_finish", names)
+    def test_add_save_and_finish_without_feedback(self):
+        buttons = self.get_buttons(_PAGE_ACCESS, page_ordinal=2)
+        self.assertEqual(set(buttons), {"save", "save_and_finish"})
 
 
 class CreateFlowPageVisitTest(SingleCourseTestMixin, TestCase):
@@ -4162,11 +3603,6 @@ class ViewFlowPageTest(SingleCourseQuizPageTestMixin, HackRepoMixin, TestCase):
     def setUp(self):
         super().setUp()
 
-        fake_lock_down_if_needed = mock.patch(
-            "course.flow.lock_down_if_needed")
-        self.mock_lock_down_if_needed = fake_lock_down_if_needed.start()
-        self.addCleanup(fake_lock_down_if_needed.stop)
-
         fake_create_flow_page_visit = mock.patch(
             "course.flow.create_flow_page_visit")
         self.mock_create_flow_page_visit = fake_create_flow_page_visit.start()
@@ -4189,19 +3625,15 @@ class ViewFlowPageTest(SingleCourseQuizPageTestMixin, HackRepoMixin, TestCase):
 
             self.assertEqual(self.mock_create_flow_page_visit.call_count, 0)
 
-    default_session_access_rule = {"permissions": []}
-
     def test_may_not_view(self):
         self.start_flow(self.flow_id)
         with mock.patch(
                 "course.page.base.PageBase.get_modified_permissions_for_page"
         ) as mock_perms:
-            mock_perms.return_value = []
+            mock_perms.return_value = frozenset()
             resp = self.client.get(self.get_page_url_by_ordinal(0))
             self.assertEqual(resp.status_code, 403)
             self.assertEqual(mock_perms.call_count, 1)
-
-            self.assertTrue(self.mock_lock_down_if_needed.call_count > 0)
             self.assertEqual(self.mock_create_flow_page_visit.call_count, 0)
 
     def test_post_finish(self):
@@ -4463,15 +3895,10 @@ class PostFlowPageTest(HackRepoMixin, SingleCourseQuizPageTestMixin, TestCase):
         self.mock_add_message = fake_add_message.start()
         self.addCleanup(fake_add_message.stop)
 
-        fake_will_receive_feedback = mock.patch(
-            "course.flow.will_receive_feedback")
-        self.mock_will_receive_feedback = fake_will_receive_feedback.start()
-        self.addCleanup(fake_will_receive_feedback.stop)
-
     def test_no_submit_answer_fperm(self):
         flow.post_flow_page(
             self.flow_session, self.fpctx, self.request,
-            permissions=frozenset(), generates_grade=True)
+            page_access_mode=_PAGE_ACCESS, generates_grade=True)
 
         self.assertEqual(
             self.mock_create_flow_page_visit.call_count, 1)
@@ -4494,7 +3921,7 @@ class PostFlowPageTest(HackRepoMixin, SingleCourseQuizPageTestMixin, TestCase):
         self.mock_get_pressed_button.return_value = "save"
         flow.post_flow_page(
             self.flow_session, self.fpctx, self.request,
-            permissions=frozenset([FPerm.submit_answer, FPerm.change_answer]),
+            page_access_mode=replace(_PAGE_ACCESS, may_submit=True),
             generates_grade=True)
 
         self.assertEqual(self.mock_add_message.call_count, 1)
@@ -4510,10 +3937,9 @@ class PostFlowPageTest(HackRepoMixin, SingleCourseQuizPageTestMixin, TestCase):
 
     def test_save_and_next(self):
         self.mock_get_pressed_button.return_value = "save_and_next"
-        self.mock_will_receive_feedback.return_value = False
         resp = flow.post_flow_page(
             self.flow_session, self.fpctx, self.request,
-            permissions=frozenset([FPerm.submit_answer, FPerm.change_answer]),
+            page_access_mode=replace(_PAGE_ACCESS, may_submit=True),
             generates_grade=True)
 
         self.assertIsInstance(resp, http.HttpResponse)
@@ -4536,10 +3962,9 @@ class PostFlowPageTest(HackRepoMixin, SingleCourseQuizPageTestMixin, TestCase):
 
     def test_save_and_finish(self):
         self.mock_get_pressed_button.return_value = "save_and_finish"
-        self.mock_will_receive_feedback.return_value = False
         resp = flow.post_flow_page(
             self.flow_session, self.fpctx, self.request,
-            permissions=frozenset([FPerm.submit_answer, FPerm.change_answer]),
+            page_access_mode=replace(_PAGE_ACCESS, may_submit=True),
             generates_grade=True)
 
         self.assertRedirects(
@@ -4583,6 +4008,9 @@ class SendEmailAboutFlowPageTest(HackRepoMixin,
         fake_get_session_access_mode = mock.patch(
             "course.utils.get_session_access_mode")
         self.mock_get_session_access_mode = fake_get_session_access_mode.start()
+        self.page_access_mode = replace(_PAGE_ACCESS, may_send_email=True)
+        self.mock_get_session_access_mode.return_value = (
+            _SESSION_ACCESS, self.page_access_mode)
         self.addCleanup(fake_get_session_access_mode.stop)
 
         fake_adjust_flow_session_page_data = mock.patch(
@@ -4595,15 +4023,6 @@ class SendEmailAboutFlowPageTest(HackRepoMixin,
         fake_get_login_exam_ticket = mock.patch("course.flow.get_login_exam_ticket")
         self.mock_get_login_exam_ticket = fake_get_login_exam_ticket.start()
         self.addCleanup(fake_get_login_exam_ticket.stop)
-
-        fake_get_modified_permissions_for_page = mock.patch(
-            "course.page.base.PageBase.get_modified_permissions_for_page")
-        self.mock_get_modified_permissions_for_page = (
-            fake_get_modified_permissions_for_page.start()
-        )
-        self.mock_get_modified_permissions_for_page.return_value = [
-            FPerm.view, FPerm.send_email_about_flow_page]
-        self.addCleanup(fake_get_modified_permissions_for_page.stop)
 
         fake_get_and_check_flow_session = mock.patch(
             "course.flow.get_and_check_flow_session")
@@ -4635,31 +4054,33 @@ class SendEmailAboutFlowPageTest(HackRepoMixin,
                     "flow_session_id": flow_session_id,
                     "page_ordinal": page_ordinal})
 
-    def test_no_permission_404(self):
-        self.mock_get_modified_permissions_for_page.return_value = [FPerm.view]
-
+    def test_no_permission_to_send_email(self):
+        self.mock_get_session_access_mode.return_value = (_SESSION_ACCESS, _PAGE_ACCESS)
         resp = self.client.get(
             self.get_send_email_about_flow_page_url(page_ordinal=1))
-        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp.status_code, 403)
 
-        self.assertEqual(self.mock_adjust_flow_session_page_data.call_count, 1)
-        self.assertEqual(self.mock_get_login_exam_ticket.call_count, 1)
-        self.assertEqual(self.mock_get_session_access_mode.call_count, 1)
-        self.assertEqual(self.mock_get_modified_permissions_for_page.call_count, 1)
+    def test_no_permission_to_view(self):
+        modes = (
+            (replace(_SESSION_ACCESS, may_view=False), self.page_access_mode),
+            (_SESSION_ACCESS, replace(self.page_access_mode, may_view=False)),
+        )
+        for session_mode, page_mode in modes:
+            with self.subTest(session_mode=session_mode, page_mode=page_mode):
+                self.mock_get_session_access_mode.return_value = session_mode, page_mode
+                resp = self.client.get(
+                    self.get_send_email_about_flow_page_url(page_ordinal=1))
+                self.assertEqual(resp.status_code, 403)
 
     def test_may_send_email_about_flow_page_called(self):
         with mock.patch(
                 "course.flow.may_send_email_about_flow_page") as mock_check:
             mock_check.return_value = False
 
-            permissions = mock.MagicMock()
-            self.mock_get_modified_permissions_for_page.return_value = permissions
-
             resp = self.client.get(
                 self.get_send_email_about_flow_page_url(page_ordinal=1))
-            self.assertEqual(resp.status_code, 404)
-            self.assertEqual(mock_check.call_count, 1)
-            self.assertIn(permissions, mock_check.call_args[0])
+            self.assertEqual(resp.status_code, 403)
+            mock_check.assert_called_once_with(self.flow_session, self.page_access_mode)
 
             mock_check.reset_mock()
 
@@ -4668,8 +4089,7 @@ class SendEmailAboutFlowPageTest(HackRepoMixin,
             resp = self.client.get(
                 self.get_send_email_about_flow_page_url(page_ordinal=1))
             self.assertEqual(resp.status_code, 200)
-            self.assertEqual(mock_check.call_count, 1)
-            self.assertIn(permissions, mock_check.call_args[0])
+            mock_check.assert_called_once_with(self.flow_session, self.page_access_mode)
 
     def test_get(self):
         resp = self.client.get(
@@ -4679,7 +4099,6 @@ class SendEmailAboutFlowPageTest(HackRepoMixin,
         self.assertEqual(self.mock_adjust_flow_session_page_data.call_count, 1)
         self.assertEqual(self.mock_get_login_exam_ticket.call_count, 1)
         self.assertEqual(self.mock_get_session_access_mode.call_count, 1)
-        self.assertEqual(self.mock_get_modified_permissions_for_page.call_count, 1)
 
     def test_post(self):
         resp = self.client.post(

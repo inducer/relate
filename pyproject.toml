@@ -45,12 +45,15 @@ dependencies = [
     "urllib3>=2.7.0,<3",
     "typing_extensions>=4.14.1",
     "typed-argparse>=0.3.1",
+    "lru-dict>=1.4.1",
 
     "pydantic~=2.13",
 
     # needed by pydantic EmailStr
     "email-validator>=2.3,<2.5",
     "annotated-types>=0.7,<0.9",
+
+    "pydantic-monty~=1.7.0",
 
     "packaging>=25",
 

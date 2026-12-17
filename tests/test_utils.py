@@ -41,11 +41,11 @@ from course import (
 )
 from course.constants import FlowPermission as FPerm
 from course.content import (
-    FlowSessionAccessMode,
     FlowSessionAccessRuleDesc,
     FlowSessionGradingMode,
     FlowSessionStartMode,
     FlowSessionStartRuleDesc,
+    start_rule_ta,
 )
 from course.datespec import Datespec, parse_date_spec
 from tests import factories
@@ -620,10 +620,11 @@ class GetFlowRulesTest(SingleCourseTestMixin, TestCase):
         )
 
         result = utils.get_flow_rules(
-            flow_desc, FlowSessionStartRuleDesc,
+            flow_desc.rules.start, start_rule_ta,
             self.student_participation,
             self.flow_id,
             now(),
+            kind=constants.FlowRuleKind.start,
             consider_exceptions=False,  # NOT consider
         )
 
@@ -655,10 +656,11 @@ class GetFlowRulesTest(SingleCourseTestMixin, TestCase):
 
         # consider_exceptions not specified
         result = utils.get_flow_rules(
-            flow_desc, FlowSessionStartRuleDesc,
+            flow_desc.rules.start, start_rule_ta,
             self.student_participation,
             self.flow_id,
             now(),
+            kind=constants.FlowRuleKind.start,
         )
 
         self.assertNotEqual(result, default_rules_desc)
@@ -695,10 +697,11 @@ class GetFlowRulesTest(SingleCourseTestMixin, TestCase):
         )
 
         result = utils.get_flow_rules(
-            flow_desc, FlowSessionStartRuleDesc,
+            flow_desc.rules.start, start_rule_ta,
             self.student_participation,
             self.flow_id,
             now(),
+            kind=constants.FlowRuleKind.start,
             consider_exceptions=True,
         )
 
@@ -709,6 +712,23 @@ class GetFlowRulesTest(SingleCourseTestMixin, TestCase):
 
         # last create ordered first
         self.assertEqual(result[0].if_before.value, "end_week 2")
+
+    def test_ignores_exceptions_for_other_rule_kinds(self):
+        flow_desc = self.get_hacked_flow_desc()
+        factories.FlowRuleExceptionFactory(
+            flow_id=self.flow_id,
+            participation=self.student_participation,
+            kind=constants.FlowRuleKind.access,
+            rule={"permissions": ["view"]},
+        )
+
+        result = utils.get_flow_rules(
+            flow_desc.rules.start, start_rule_ta,
+            self.student_participation, self.flow_id, now(),
+            kind=constants.FlowRuleKind.start,
+        )
+
+        self.assertEqual(result, flow_desc.rules.start)
 
     def test_consider_exist_exceptions_rule_expiration(self):
 
@@ -747,10 +767,11 @@ class GetFlowRulesTest(SingleCourseTestMixin, TestCase):
         now_datetime = now() - timedelta(days=3)
 
         result = utils.get_flow_rules(
-            flow_desc, FlowSessionStartRuleDesc,
+            flow_desc.rules.start, start_rule_ta,
             self.student_participation,
             self.flow_id,
             now_datetime,
+            kind=constants.FlowRuleKind.start,
             consider_exceptions=True,
         )
 
@@ -765,10 +786,11 @@ class GetFlowRulesTest(SingleCourseTestMixin, TestCase):
         now_datetime = now()
 
         result = utils.get_flow_rules(
-            flow_desc, FlowSessionStartRuleDesc,
+            flow_desc.rules.start, start_rule_ta,
             self.student_participation,
             self.flow_id,
             now_datetime,
+            kind=constants.FlowRuleKind.start,
             consider_exceptions=True,
         )
 
@@ -783,10 +805,11 @@ class GetFlowRulesTest(SingleCourseTestMixin, TestCase):
         now_datetime = now() + timedelta(days=5)
 
         result = utils.get_flow_rules(
-            flow_desc, FlowSessionStartRuleDesc,
+            flow_desc.rules.start, start_rule_ta,
             self.student_participation,
             self.flow_id,
             now_datetime,
+            kind=constants.FlowRuleKind.start,
             consider_exceptions=True,
         )
 
@@ -896,7 +919,7 @@ class GetSessionStartRuleTest(GetSessionRuleMixin, SingleCourseTestMixin, TestCa
     rule_klass = FlowSessionStartMode
 
     fallback_rule = FlowSessionStartMode(
-            may_list_existing_sessions=False,
+            session_list_ids=[],
             may_start_new_session=False)
 
     @property
@@ -1097,9 +1120,9 @@ class GetSessionStartRuleTest(GetSessionRuleMixin, SingleCourseTestMixin, TestCa
 class GetSessionAccessRuleTest(GetSessionRuleMixin, SingleCourseTestMixin, TestCase):
     # test utils.get_session_access_rule
     call_func = utils.get_session_access_mode
-    rule_klass = FlowSessionAccessMode
+    rule_klass = utils.FlowSessionAccessMode
 
-    fallback_rule = FlowSessionAccessMode(permissions=frozenset())
+    # fallback_rule = utils.FlowSessionAccessMode(permissions=frozenset())
     default_permissions = [FPerm.view]
 
     @property

@@ -1451,9 +1451,9 @@ class AuthenticationTokenForm(StyledModelForm[AuthenticationToken]):
         self.participation = participation
 
         allowable_role_ids = (
-                {role.id for role in participation.roles.all()}
+                {role.pk for role in participation.roles.all()}
                 | {
-                        prole.id
+                        prole.pk
                         for prole in ParticipationRole.objects.filter(
                             course=participation.course)
                         if participation.has_permission(

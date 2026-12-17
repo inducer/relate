@@ -115,12 +115,6 @@ def expand_yaml(yml_file: str, repo_root: Path):
 # {{{ validate_course
 
 def validate_course(args: ValidateCourseArgs) -> None:
-    from django.conf import settings
-    settings.configure(DEBUG=True)
-
-    import django
-    django.setup()
-
     from course.validation import validate_course_on_filesystem
     has_warnings = validate_course_on_filesystem(Path(args.repo_root),
             course_file=args.course_file,
@@ -134,16 +128,10 @@ def validate_course(args: ValidateCourseArgs) -> None:
 # {{{ validate_pages
 
 def validate_pages(args: ValidatePageArgs) -> None:
-    from django.conf import settings
-    settings.configure(DEBUG=True)
-
-    import django
-    django.setup()
-
     fake_repo = FileSystemFakeRepo(Path(args.repo_root))
     vctx = ValidationContext(
             repo=fake_repo,
-            commit_sha=fake_repo,  # type: ignore[arg-type]
+            commit_sha=NoRevisionNeeded,
             course=None)
 
     from yaml import safe_load

@@ -580,14 +580,15 @@ class Participation(models.Model):
             verbose_name=_("Enroll time"))
     role = models.CharField(max_length=50,
             verbose_name=_("Role (unused)"),)
-    roles = models.ManyToManyField(ParticipationRole, blank=True,
+    roles: models.ManyToManyField[ParticipationRole, Any] = models.ManyToManyField(
+            ParticipationRole, blank=True,
             verbose_name=_("Roles"), related_name="participation")
 
     status = models.CharField(max_length=50,
             choices=PARTICIPATION_STATUS_CHOICES,
             verbose_name=_("Participation status"))
 
-    time_factor = models.DecimalField(
+    time_factor: models.DecimalField[Decimal] = models.DecimalField(
             max_digits=10, decimal_places=2,
             default=1,
             help_text=_("Multiplier for time available on time-limited "
@@ -598,8 +599,8 @@ class Participation(models.Model):
             blank=True,
             verbose_name=_("Preview git commit SHA"))
 
-    tags = models.ManyToManyField(ParticipationTag, blank=True,
-            verbose_name=_("Tags"))
+    tags: models.ManyToManyField[ParticipationTag, Any] = models.ManyToManyField(
+            ParticipationTag, blank=True, verbose_name=_("Tags"))
     notes = models.TextField(blank=True, null=True,
             verbose_name=_("Notes"))
 

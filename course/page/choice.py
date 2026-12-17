@@ -31,7 +31,6 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Self
 from django import forms
 from django.utils.html import format_html_join
 from django.utils.safestring import mark_safe
-from django.utils.translation import gettext, gettext_lazy as _
 from pydantic import AfterValidator, BaseModel, ConfigDict, model_validator
 from typing_extensions import override
 
@@ -49,6 +48,7 @@ from course.page.base import (
     markup_to_html,
 )
 from course.validation import Markup, PointCount, validate_nonempty
+from relate.translation import gettext, gettext_lazy as _
 from relate.utils import StyledFormBase, StyledVerticalForm, string_concat
 
 
@@ -353,10 +353,6 @@ class ChoiceQuestion(ChoiceQuestionBase, PageBaseWithoutHumanGrading):
 
         |is-optional-page-attr|
 
-    .. attribute:: access_rules
-
-        |access-rules-page-attr|
-
     .. attribute:: title
 
         |title-page-attr|
@@ -552,10 +548,6 @@ class MultipleChoiceQuestion(ChoiceQuestionBase, PageBaseWithoutHumanGrading):
     .. attribute:: is_optional_page
 
         |is-optional-page-attr|
-
-    .. attribute:: access_rules
-
-        |access-rules-page-attr|
 
     .. attribute:: title
 
@@ -833,10 +825,6 @@ class SurveyChoiceQuestion(PageBaseWithTitle, PageBaseUngraded):
     .. attribute:: is_optional_page
 
         |is-optional-page-attr|
-
-    .. attribute:: access_rules
-
-        |access-rules-page-attr|
 
     .. attribute:: title
 

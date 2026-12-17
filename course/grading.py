@@ -403,6 +403,7 @@ def grade_flow_page(
         from course.page.base import PageBehavior
         page_behavior = PageBehavior(
                 show_correctness=True,
+                show_feedback=True,
                 show_answer=False,
                 may_change_answer=False)
 
@@ -553,7 +554,7 @@ def grade_flow_page(
     # }}}
 
     grading_rule = get_session_grading_mode(
-            flow_session, fpctx.flow_desc, get_now_or_fake_time(pctx.request))
+            flow_session, fpctx.flow_desc.rules, get_now_or_fake_time(pctx.request))
 
     if grading_rule.grade_identifier is not None:
         grading_opportunity: GradingOpportunity | None = \
@@ -627,7 +628,7 @@ def _save_grade(
                 visit, page_context, grade_data, evaluated, grader_id=grader_id)
 
         grading_rule = get_session_grading_mode(
-                flow_session, fpctx.flow_desc, now_datetime)
+                flow_session, fpctx.flow_desc.rules, now_datetime)
         grade_flow_session(fpctx, flow_session, grading_rule)
         return grade
 

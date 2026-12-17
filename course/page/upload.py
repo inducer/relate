@@ -27,7 +27,6 @@ from typing import TYPE_CHECKING, Any, Literal, Self, TypeAlias
 
 from crispy_forms.layout import Field, Layout
 from django import forms
-from django.utils.translation import gettext as _, gettext_lazy
 from pydantic import NonNegativeFloat, ValidationInfo, model_validator
 from typing_extensions import override
 
@@ -43,6 +42,7 @@ from course.page.base import (
     markup_to_html,
 )
 from course.validation import Markup, get_validation_context
+from relate.translation import gettext as _, gettext_lazy
 from relate.utils import StyledFormBase, StyledVerticalForm
 
 
@@ -121,10 +121,6 @@ class FileUploadQuestion(PageBaseWithTitle, PageBaseWithValue,
     .. attribute:: is_optional_page
 
         |is-optional-page-attr|
-
-    .. attribute:: access_rules
-
-        |access-rules-page-attr|
 
     .. attribute:: title
 

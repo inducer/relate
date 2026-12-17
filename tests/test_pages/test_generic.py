@@ -177,7 +177,7 @@ class SingleCourseQuizPageTest(SingleCourseQuizPageTestMixin,
         _submit_answer_response, _post_grade_response = (
             self.default_submit_page_answer_by_page_id_and_test(
                 page_id, do_grading=False))
-        self.assertAddMessageCalledWith(["Already have final answer.",
+        self.assertAddMessageCalledWith(["Answer submission not allowed.",
                                          "Failed to submit answer."])
 
         self.assertSubmitHistoryItemsCount(page_ordinal, expected_count=1)
