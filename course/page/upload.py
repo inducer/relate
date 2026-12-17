@@ -187,8 +187,8 @@ class FileUploadQuestion(PageBaseWithTitle, PageBaseWithValue,
 
     @model_validator(mode="after")
     def check_has_value(self, info: ValidationInfo) -> Self:
-        vctx = get_validation_context(info)
-        if self.value is None:
+        if self.value is None and not self.is_optional_page:
+            vctx = get_validation_context(info)
             vctx.add_warning("upload question does not have assigned point value")
 
         return self

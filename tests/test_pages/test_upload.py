@@ -160,8 +160,11 @@ class FileUploadQuestionSandBoxTest(SingleCoursePageSandboxTestBaseMixin, TestCa
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
         self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(
-            resp, "upload question does not have assigned point value")
+        self.assertContains(
+            resp,
+            "<li>sandbox: page 'test': "
+            "upload question does not have assigned point value</li>",
+            html=True)
 
     def test_upload_file_with_size_exceed(self):
         markdown = UPLOAD_WITH_SMALL_MAX_ALLOWED_SIZE

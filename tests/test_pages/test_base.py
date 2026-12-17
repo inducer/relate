@@ -42,7 +42,7 @@ from course.page.text import HumanGradedTextQuestion
 from course.repo import EmptyRepo
 from course.validation import ValidationContext
 from tests.base_test_mixins import SingleCourseQuizPageTestMixin
-from tests.constants import PAGE_ERRORS
+from tests.constants import PAGE_ERRORS, PAGE_WARNINGS
 from tests.test_grading import SingleCourseQuizPageGradeInterfaceTestMixin
 from tests.test_sandbox import SingleCoursePageSandboxTestBaseMixin
 from tests.utils import mock
@@ -912,8 +912,10 @@ class PageBaseWithTitleTest(SingleCoursePageSandboxTestBaseMixin, TestCase):
         resp = self.get_page_sandbox_preview_response(markdown)
         self.assertEqual(resp.status_code, 200)
         self.assertSandboxHasValidPage(resp)
-        self.assertSandboxWarningTextContain(
-            resp, "the rendered title is an empty string")
+        warnings = self.get_response_context_value_by_name(resp, PAGE_WARNINGS)
+        self.assertIn(
+            ("sandbox: page 'welcome'", "the rendered title is an empty string"),
+            [(warning.location, warning.text) for warning in warnings])
 
 
 HGTEXT_MARKDOWN = """

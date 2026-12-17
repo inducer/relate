@@ -24,6 +24,7 @@ THE SOFTWARE.
 """
 import builtins  # ruff:ignore[typing-only-standard-library-import]
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass
 from inspect import isabstract
 from typing import (
@@ -35,6 +36,7 @@ from typing import (
     Self,
     TypeAlias,
     Union,  # pyright: ignore[reportDeprecated]
+    cast,
     final,
 )
 
@@ -457,8 +459,13 @@ class PageBase(BaseModel, ABC):  # pyright: ignore[reportUnsafeMultipleInheritan
                 info: ValidationInfo,
             ) -> PageBase:
         if cls is PageBase:
+            vctx = get_validation_context(info)
+            if isinstance(value, Mapping):
+                page_id = cast("Mapping[object, object]", value).get("id")
+                if isinstance(page_id, str) and page_id:
+                    vctx = vctx.with_location(f"page {page_id!r}")
             return PageBase._discriminating_type_adapter.validate_python(
-                    value, context=get_validation_context(info))
+                    value, context=vctx)
         return handler(value)
 
     @classmethod

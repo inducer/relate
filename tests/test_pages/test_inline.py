@@ -29,7 +29,7 @@ from django.test import TestCase
 from course.flow import get_page_behavior
 from course.repo import get_repo_blob
 from tests.base_test_mixins import SingleCourseQuizPageTestMixin
-from tests.constants import PAGE_ERRORS
+from tests.constants import PAGE_ERRORS, PAGE_WARNINGS
 from tests.test_sandbox import SingleCoursePageSandboxTestBaseMixin
 from tests.utils import mock
 
@@ -754,6 +754,19 @@ class InlineMultiQuestionTest(SingleCoursePageSandboxTestBaseMixin, TestCase):
             answer_data={})
         self.assertEqual(resp.status_code, 200)
         self.assertFormErrorLoose(resp, "This field is required.")
+
+    def test_validation_warning_locations(self):
+        markdown = (INLINE_MULTI_MARKDOWN_EMBEDDED_ATTR_PATTERN
+                    % {"attr1": "width: 4",
+                       "attr2": "weight: 1"})
+        resp = self.get_page_sandbox_preview_response(markdown)
+        self.assertEqual(resp.status_code, 200)
+        self.assertSandboxHasValidPage(resp)
+        warnings = self.get_response_context_value_by_name(resp, PAGE_WARNINGS)
+        self.assertEqual({warning.location for warning in warnings}, {
+            "sandbox: page 'inlinemulti'",
+            "sandbox: page 'inlinemulti': width",
+        })
 
     def test_negative_width(self):
         markdown = (INLINE_MULTI_MARKDOWN_EMBEDDED_ATTR_PATTERN
