@@ -57,6 +57,7 @@ from course.flow import adjust_flow_session_page_data
 from course.gradebook import get_gradebook_participations, stats_only_participants
 from course.models import (
     FlowPageVisit,
+    FlowRuleException,
     FlowSession,
     GradeChange,
     GradeStateMachine,
@@ -1168,6 +1169,16 @@ def view_single_grade(pctx: CoursePageContext, participation_id: str,
 
     # }}}
 
+    flow_rule_exceptions: list[FlowRuleException] | None = None
+    if show_privileged_info and opportunity.flow_id:
+        flow_rule_exceptions = list(
+            FlowRuleException.objects
+            .filter(
+                participation=participation,
+                flow_id=opportunity.flow_id)
+            .order_by("creation_time")
+            .select_related("creator"))
+
     return render_course_page(pctx, "course/gradebook-single.html", {
         "stats_only_participants": stats_only_participants(pctx.request),
         "opportunity": opportunity,
@@ -1185,6 +1196,7 @@ def view_single_grade(pctx: CoursePageContext, participation_id: str,
             or PPerm.end_flow_session
             or PPerm.regrade_flow_session
             or PPerm.recalculate_flow_session_grade),
+        "flow_rule_exceptions": flow_rule_exceptions,
         })
 
 # }}}
